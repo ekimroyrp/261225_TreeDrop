@@ -1,8 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { RADIUS, createCourse, at, shortcut, obstacleX } from '../src/course.js'
-import { Race, STEP } from '../src/race.js'
-import { GlassPanels } from '../src/glass.js'
+import { RADIUS, RAMP_HALF_WIDTH, createCourse, at, shortcut, obstacleX, canopyRadius, rampHeight } from '../src/course.js'
+import { Race, STEP, GLASS_SPEED, GRAVITY, JUMP_HEIGHT } from '../src/race.js'
 
 const course = createCourse()
 
@@ -19,6 +18,7 @@ function fallAndRetry(race, skip) {
   advance(race, () => race.phase === 'fall', { drive: 0, steer: 1 })
   const elapsed = race.elapsed
   if (skip) {
+    advance(race, () => race.canSkip)
     race.skip()
   } else {
     advance(race, () => race.phase === 'break')
@@ -116,6 +116,75 @@ test('intro is untimed and missing a required jump starts a fall', () => {
   assert.equal(race.d, 0)
 })
 
+test('regular takeoffs curl across the full deck and still accept a late jump', () => {
+  const race = new Race(course)
+  for (const gap of course.gaps) {
+    const ramp = course.rampAt(gap.d)
+    const middle = (ramp.d + gap.d) / 2
+    const lip = rampHeight(ramp, gap.d, 0)
+    assert.equal(rampHeight(ramp, ramp.d, 0), 0)
+    assert.ok(lip > 0 && rampHeight(ramp, middle, 0) < lip / 2)
+    for (const x of [-1.5, 0, 1.5]) {
+      assert.equal(rampHeight(ramp, gap.d, x), lip)
+      race.start(true)
+      race.place(ramp.d - 0.5)
+      race.x = x
+      advance(race, () => race.d >= middle)
+      assert.equal(race.height, rampHeight(ramp, race.d, x))
+      advance(race, () => race.d >= gap.d + 0.1)
+      assert.equal(race.air, false)
+      assert.equal(race.height, lip)
+      race.jump()
+      advance(race, () => !race.air)
+      assert.ok(race.d > gap.end)
+      assert.equal(race.crashes, 0)
+    }
+  }
+})
+
+test('every missed jump and both rail exits preserve the actual direction and speed of travel', () => {
+  const race = new Race(course)
+  const misses = course.gaps.map((gap) => [gap.d - 5, 0])
+  for (const [distance, steer] of [...misses, [1244, 1], [1460, -1]]) {
+    race.start(true)
+    race.place(distance)
+    let previous
+    for (let i = 0; i < 4 / STEP && race.phase !== 'fall'; i++) {
+      previous = race.position
+      race.step(STEP, { drive: 1, steer })
+    }
+    assert.equal(race.phase, 'fall')
+    if (steer) assert.equal(Math.sign(race.x), steer)
+    const { flight, velocity } = race.tumble
+    const start = race.position
+    const motion = start.clone().sub(previous).divideScalar(STEP)
+    assert.ok(velocity.distanceTo(motion) < 1e-7)
+    for (const t of [0, STEP, flight * 0.25, flight * 0.5, flight]) {
+      const expected = start.clone().addScaledVector(motion, t)
+      expected.y -= 0.5 * GRAVITY * t * t
+      assert.ok(race.tumbleAt(t).distanceTo(expected) < 1e-6)
+    }
+    assert.ok(Math.abs(race.tumbleAt(flight).y - 0.5) < 1e-6)
+  }
+})
+
+test('late jump inputs cannot skip the fall or the shatter animation', () => {
+  const race = new Race(course)
+  race.start(true)
+  advance(race, () => race.phase === 'fall')
+  for (const t of [0, 0.25, 0.6]) {
+    advance(race, () => race.age >= t)
+    assert.equal(race.canSkip, false)
+    race.skip()
+    assert.equal(race.phase, 'fall')
+  }
+  advance(race, () => race.phase === 'break')
+  advance(race, () => race.age >= 1.2)
+  assert.equal(race.phase, 'break')
+  advance(race, () => race.phase === 'return')
+  assert.equal(race.crashes, 1)
+})
+
 test('a press launches immediately and an airborne press cannot queue another jump', () => {
   let jumps = 0
   const race = new Race(course, (event) => {
@@ -139,15 +208,15 @@ test('a press launches immediately and an airborne press cannot queue another ju
   assert.equal(jumps, 2)
 })
 
-test('braking, coasting and accelerating produce distinct speeds by the first gap', () => {
+test('braking, coasting and accelerating produce distinct speeds by the first bridge', () => {
   function speed(drive) {
     const race = new Race(course)
     race.skip()
-    advance(race, () => race.d >= course.gaps[0].d - 4, { drive, steer: 0 })
+    advance(race, () => race.d >= course.glass[0].d, { drive, steer: 0 })
     return race.speed
   }
   const coast = speed(0)
-  assert.ok(speed(-1) < coast && coast < speed(1))
+  assert.ok(speed(-1) < GLASS_SPEED && GLASS_SPEED < coast && coast < speed(1))
 })
 
 test('a present hit costs speed without ending the run', () => {
@@ -190,11 +259,12 @@ test('cookie collisions follow the moving biscuit across the lane and clear on r
   }
 })
 
-test('glass responds once to rolling contact, skips airborne panels and resets on retry', () => {
-  for (const fps of [12, 30, 60]) {
+test('every pane cracks once under normal rolling contact without needing a render frame', () => {
+  for (const drive of [0, 1]) {
     let count = 0
-    const deck = new GlassPanels(course.glass, () => count++)
-    const race = new Race(course)
+    const race = new Race(course, (event) => {
+      if (event === 'crack') count++
+    })
     race.start(true)
     advance(race, () => race.phase === 'race')
     for (const span of course.glass) {
@@ -203,40 +273,124 @@ test('glass responds once to rolling contact, skips airborne panels and resets o
       }
       assert.ok(!course.checkpoints.some((d) => d >= span.d && d <= span.end))
       race.d = span.d - 0.1
-      while (race.d < span.end + 1.5) {
-        deck.update(race)
-        race.d += 13 / fps
-        race.elapsed += 1 / fps
-      }
+      advance(race, () => race.d >= span.end, { drive, steer: 0 })
+      assert.equal(race.crashes, 0)
     }
-    assert.equal(count, deck.panels.length)
-    assert.ok(deck.panels.every((p) => p.impact && p.impact.d >= p.d && p.impact.d <= p.end))
-    race.respawn()
-    deck.update(race)
-    assert.ok(deck.panels.every((p) => !p.impact))
-    advance(race, () => race.phase === 'race')
-    race.d = deck.panels[0].d - 0.1
-    deck.update(race)
-    race.jump()
-    race.d = deck.panels[1].d
-    deck.update(race)
-    race.air = false
-    race.d = deck.panels[2].d + 0.1
-    deck.update(race)
-    assert.deepEqual(deck.panels.slice(0, 3).map((p) => !!p.impact), [false, false, true])
+    assert.equal(count, race.panes.length)
+    for (const pane of race.panes) assert.equal(race.glass[pane.index].d, pane.d)
   }
 })
 
-test('each tunnel crosses into the canopy and leaves room for the trunk', () => {
+test('sustained braking breaks through each glass bridge and a retry restores support', () => {
+  for (const span of course.glass) {
+    const race = new Race(course)
+    race.start(true)
+    race.place(span.d - 0.1)
+    race.checkpoint = course.checkpoints.findLastIndex((d) => d < span.d)
+    advance(race, () => race.phase === 'race')
+    race.speed = 14.5
+    advance(race, () => race.phase !== 'race' || race.d >= span.end, { drive: -1, steer: 0 })
+    assert.equal(race.phase, 'fall')
+    assert.equal(race.crashes, 1)
+    const pane = race.panes.find((p) => race.d >= p.d && race.d < p.end)
+    const { collapse } = race.glass[pane.index]
+    assert.ok(race.elapsed >= collapse && race.elapsed < collapse + STEP)
+    assert.ok(race.d < pane.end - RADIUS)
+    const p = race.tumbleAt(0.2)
+    const drift = p.clone().sub(race.position).setY(0)
+    assert.ok(p.y < race.frame.p.y)
+    assert.ok(drift.dot(race.frame.forward) > 0 && drift.length() < RADIUS)
+    assert.ok(Math.abs(race.tumbleAt(race.tumble.flight).y - 0.5) < 1e-6)
+    advance(race, () => race.canSkip)
+    race.skip()
+    assert.equal(race.d, course.checkpoints[race.checkpoint])
+    assert.equal(race.glass.length, 0)
+  }
+})
+
+test('accelerating early or jumping just before collapse saves a slow glass crossing', () => {
+  for (const jump of [false, true]) {
+    const race = new Race(course)
+    race.skip()
+    const brake = { drive: -1, steer: 0 }
+    advance(race, () => race.glass[0], brake)
+    assert.ok(race.speed < GLASS_SPEED)
+    if (jump) {
+      advance(race, () => race.elapsed >= race.glass[0].collapse - STEP, brake)
+      race.jump()
+    }
+    advance(race, () => race.d >= course.glass[0].end, { drive: 1, steer: 0 })
+    assert.equal(race.crashes, 0)
+    assert.equal(!!race.glass[1], !jump)
+    const lastPane = race.panes.findLast((pane) => pane.end <= course.glass[0].end)
+    assert.ok(race.glass[lastPane.index], 'the landing should crack the remaining glass')
+    race.start(true)
+    assert.equal(race.glass.length, 0)
+  }
+})
+
+test('the first two tunnels come before the first loop and deep passes cross the tree', () => {
+  const race = new Race(course)
+  race.skip()
+  advance(race, () => race.phase === 'race')
+  advance(race, () => race.d >= course.tunnels[0].d, undefined, 3)
+  assert.ok(course.tunnels[1].end < course.loopRanges[0].start)
+  assert.ok(course.tunnels.length >= 12)
+  let crossings = 0
   for (const { d, end } of course.tunnels) {
-    let deepest = 0
+    const entrance = course.sample(d).p.setY(0)
+    const exit = course.sample(end).p.setY(0)
+    let deepest = 0, closest = Infinity
     for (let s = d; s <= end; s += 0.25) {
       const { p, width } = course.sample(s)
       const r = Math.hypot(p.x, p.z)
-      deepest = Math.max(deepest, (108 - p.y) * 0.415 - r)
+      deepest = Math.max(deepest, canopyRadius(p.y) - r)
+      closest = Math.min(closest, r)
       assert.ok(r > 2.1 + width / 2)
     }
     assert.ok(deepest > 2)
+    if (closest < 10 && entrance.angleTo(exit) > 2 * Math.PI / 3) crossings++
+  }
+  assert.ok(crossings >= 4, 'expect multiple close passes emerging on the far side')
+})
+
+test('both edges keep moving forward through banked turns', () => {
+  let prev = course.sample(0)
+  for (let d = 0.25; d < course.length; d += 0.25) {
+    const frame = course.sample(d)
+    for (const side of [-0.5, 0.5]) {
+      const progress = at(frame, frame.width * side).sub(at(prev, prev.width * side)).dot(prev.forward)
+      assert.ok(progress > 0.05, `folded inside rail at ${d}`)
+    }
+    prev = frame
+  }
+})
+
+test('each right-hand ramp launches through its ring and lands on the shortcut without pressing jump', () => {
+  assert.equal(course.ramps.length, course.rings.length)
+  for (const [i, ramp] of course.ramps.entries()) {
+    const ring = course.rings[i]
+    assert.ok(ramp.x - RAMP_HALF_WIDTH > RADIUS)
+    for (const drive of [-1, 0, 1]) {
+      const race = new Race(course)
+      race.skip()
+      race.place(ramp.d - 1)
+      race.x = ramp.x
+      const input = { drive, steer: 0 }
+      advance(race, () => race.d >= (ramp.d + ramp.end) / 2, input)
+      assert.equal(race.air, false)
+      assert.equal(race.height, rampHeight(ramp, race.d, race.x))
+      advance(race, () => race.air, input)
+      assert.ok(Math.abs(race.d - ramp.end) < 0.12)
+      assert.ok(race.height > 0.5 && race.vy > 0)
+      advance(race, () => race.d >= ring.d, input)
+      assert.equal(race.branch, ring)
+      assert.ok(race.height <= JUMP_HEIGHT && Math.abs(race.height + RADIUS - 2.25) < 0.2)
+      advance(race, () => !race.air, input)
+      assert.ok(race.d >= ring.d + 7.5 && race.d < ring.end - 7.5)
+      assert.equal(race.height, 0)
+      assert.equal(race.crashes, 0)
+    }
   }
 })
 
