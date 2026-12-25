@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu'
+import { shortcut } from './course.js'
 
 const V = THREE.Vector3
 const tau = 2 * Math.PI
@@ -152,6 +153,44 @@ function clearance(course) {
   return (y, a) => limits[key(Math.round(y * 2), Math.round((a * slices) / tau))] ?? Infinity
 }
 
+// A radial limit alone can't represent two sides of an interior passage.
+// Voxelize the free space for the rider and chase camera once at load time.
+function rideCorridor(course) {
+  const stride = 160
+  const volume = new Uint8Array(stride ** 3)
+  const cell = (n) => Math.round(n / 0.8)
+  const index = (x, y, z) => x + 80 + stride * (z + 80 + stride * (y + 8))
+  function protect(p, r) {
+    for (let z = cell(p.z - r); z <= cell(p.z + r); z++)
+      for (let y = cell(p.y - r); y <= cell(p.y + r); y++)
+        for (let x = cell(p.x - r); x <= cell(p.x + r); x++) {
+          if ((x * 0.8 - p.x) ** 2 + (y * 0.8 - p.y) ** 2 + (z * 0.8 - p.z) ** 2 <= r * r)
+            volume[index(x, y, z)] = 1
+        }
+  }
+  function sweep({ p, right, up, forward, width }) {
+    const cam = p.clone().addScaledVector(forward, -3.76).addScaledVector(up, 2.7)
+    for (const side of [-1, 0, 1]) {
+      const x = side * Math.max(0, width / 2 - 1.05)
+      protect(p.clone().addScaledVector(up, 0.95).addScaledVector(right, x), 2.3)
+      protect(p.clone().addScaledVector(up, 2.05).addScaledVector(right, side * width / 2), 1.64)
+      protect(cam.clone().addScaledVector(right, x * 0.83), 2.05)
+    }
+  }
+  for (let s = -3; s < course.length + 3; s += 0.8) sweep(course.sample(s))
+  for (const ring of course.rings) {
+    for (let s = ring.d; s < ring.end; s += 0.8) sweep(shortcut(course, ring, s))
+  }
+  return (p, radius = 0) => {
+    if (!radius) return volume[index(cell(p.x), cell(p.y), cell(p.z))]
+    for (let z = cell(p.z - radius); z <= cell(p.z + radius); z++)
+      for (let y = cell(p.y - radius); y <= cell(p.y + radius); y++)
+        for (let x = cell(p.x - radius); x <= cell(p.x + radius); x++)
+          if (volume[index(x, y, z)]) return true
+    return false
+  }
+}
+
 // All placements are static apart from the lamp halos.
 function instances(parent, geometry, material, placements) {
   const mesh = new THREE.InstancedMesh(geometry, material, placements.length)
@@ -211,6 +250,58 @@ function segment(from, to, r) {
     scale: new V(r, delta.length(), r),
     rotation: new THREE.Quaternion().setFromUnitVectors(up, delta.normalize()),
   }
+}
+
+// Grow branches around the ride from both sides. Keep the vault vertical
+// as the ribbon banks so the camera can follow jumps underneath the crown.
+function canopy(course, random, boughs, stringLight, ornaments) {
+  course.tunnels.forEach(({ d, end }, index) => {
+    let radius = 4.65
+    for (let s = d - 6; s <= end + 6; s++) radius = Math.max(radius, course.sample(s).width / 2 + 2.05)
+    function section(s) {
+      const { p, forward } = course.sample(s)
+      const side = forward.clone().cross(up).normalize()
+      const point = (a, offset = 0) =>
+        p.clone().addScaledVector(side, (radius + offset) * Math.sin(a))
+          .addScaledVector(up, 1.15 + (5.25 + offset) * Math.cos(a))
+      return { point, side, forward }
+    }
+    for (let s = d; s <= end; s += 1.12) {
+      const { point, side, forward } = section(s)
+      for (let j = -8; j <= 8; j++) {
+        const a = (j + random() - 0.5) * 0.285
+        const bend = (0.24 + random() * 0.55) * (random() < 0.5 ? -1 : 1)
+        const start = point(a + bend, 1.7 + random() * 1.8).addScaledVector(forward, 1 + 2 * random())
+        const tip = point(a, random() * 0.9 - 0.52).addScaledVector(forward, -random())
+        const axis = tip.clone().sub(start).normalize()
+        const normal = side.clone().multiplyScalar(Math.sin(a)).addScaledVector(up, Math.cos(a))
+        boughs.push({
+          start, tip, axis,
+          across: normal.cross(axis).normalize(),
+          width: 1.9 + random() * 1.25,
+          shade: 0.62 + 0.69 * random(),
+        })
+      }
+    }
+
+    // Thread strings between the sprays, with pairs of hanging baubles.
+    const rows = Math.ceil((end - d) / 7.8)
+    for (let row = 0; row <= rows; row++) {
+      const { point, forward } = section(d + ((end - d) * row) / rows)
+      let previous
+      for (let j = -10; j <= 10; j++) {
+        const a = j * 0.18
+        const anchor = point(a, -0.44 + 0.23 * Math.cos(6 * a + index + row))
+        anchor.addScaledVector(forward, Math.sin(a * 2 + row) * 0.8)
+        stringLight(previous, anchor, j + row + index)
+        previous = anchor
+        if (Math.abs(j) === 4 && row % 2 === 0) {
+          const r = 0.32 + random() * 0.19
+          ornaments.push({ tip: anchor, r, center: anchor.clone().addScaledVector(up, -r - 0.58) })
+        }
+      }
+    }
+  })
 }
 
 function star(parent, glow) {
@@ -283,6 +374,7 @@ export function createTree(scene, course) {
     return seed / 4294967296
   }
   const limit = clearance(course)
+  const blocked = rideCorridor(course)
   const glow = glowMap()
   star(root, glow)
   const trunk = new THREE.Mesh(
@@ -353,7 +445,7 @@ export function createTree(scene, course) {
     for (let s = Math.max(0, d - 315); s < d - 12; s += 0.6) {
       const frame = course.sample(s)
       for (const side of [-1, 1]) {
-        const edge = frame.p.clone().addScaledVector(frame.right, side * frame.width * 0.5)
+          const edge = frame.p.clone().addScaledVector(frame.right, side * (frame.width * 0.5 + 0.07))
         const delta = edge.distanceToSquared(p)
         if (delta < distance) {
           nearest = edge
@@ -361,7 +453,8 @@ export function createTree(scene, course) {
         }
       }
     }
-    if (nearest) hooks.push(segment(p, nearest, 0.019))
+    if (nearest && distance < 16) hooks.push(segment(p, nearest, 0.019))
+    else arches.push(p)
   }
   for (const { d, x } of course.rings) {
     const frame = course.sample(d)
@@ -369,6 +462,7 @@ export function createTree(scene, course) {
   }
   for (let s = 27; s < course.length - 18; s += 39 + random() * 21) {
     if (course.rings.some((r) => s > r.d - 12 && s < r.end + 8)) continue
+    if (course.tunnels.some((t) => s > t.d - 6 && s < t.end + 6)) continue
     if (course.loopRanges.some((loop) => s > loop.start - 15 && s < loop.end + 15)) continue
     const { p, up: normal, forward } = course.sample(s)
     if (normal.y < 0.9 || Math.abs(forward.y) > 0.2) continue
@@ -388,6 +482,8 @@ export function createTree(scene, course) {
     arches.push(points[0], points[9])
     pendants.push(points[0])
   }
+  const boughs = [], tunnelOrnaments = []
+  canopy(course, random, boughs, stringLight, tunnelOrnaments)
   const details = []
   const cord = new THREE.MeshBasicMaterial({ color: 0x102418 })
   details.push(
@@ -442,8 +538,7 @@ export function createTree(scene, course) {
     alphaTest: 0.36,
     side: THREE.DoubleSide,
   })
-  const boughs = [],
-    anchors = []
+  const anchors = []
   for (let y = 7.2; y < 107; y += 1.75) {
     const count = Math.max(7, Math.round((tau * radius(y)) / 1.77))
     const offset = random() * tau
@@ -485,9 +580,12 @@ export function createTree(scene, course) {
       uv = [],
       indices = []
     const p = new V()
-    for (const { start, tip, a, width, shade } of boughs) {
+    const clear = new Uint8Array(12)
+    for (const { start, tip, a, width, shade, across, axis } of boughs) {
       const roll = (random() - 0.5) * 0.88 + (cross ? 1.35 : 0)
-      const offset = radial(Math.cos(roll) * width, a + tau / 4, Math.sin(roll) * width)
+      const offset = across
+        ? across.clone().applyAxisAngle(axis, roll).multiplyScalar(width)
+        : radial(Math.cos(roll) * width, a + tau / 4, Math.sin(roll) * width)
       const mirror = random() < 0.5
       for (let j = 0; j <= 3; j++) {
         const t = j / 3
@@ -495,11 +593,15 @@ export function createTree(scene, course) {
           p.lerpVectors(start, tip, t).addScaledVector(offset, k * (cross ? 0.57 : 1))
           p.y -= 0.75 * Math.sin(t * Math.PI) + 0.38 * k * k
           const r = Math.hypot(p.x, p.z)
-          const cap = limit(p.y, angle(p))
+          const cap = across ? Infinity : limit(p.y, angle(p))
+          // Cut away whole patches that enter the ride. Pulling distant
+          // vertices to the inner wall would stretch leaves across a bend.
+          const corner = j * 3 + k + 1
           if (r > cap) {
             p.x *= cap / r
             p.z *= cap / r
           }
+          clear[corner] = r < cap + 1.25 && !blocked(p)
           const occlusion = (0.16 + t * 0.63) * shade
           let red = occlusion,
             green = occlusion,
@@ -518,7 +620,10 @@ export function createTree(scene, course) {
           positions.push(p.x, p.y, p.z)
           colors.push(red, green, blue)
           uv.push(0.5 + (mirror ? -k : k) * 0.5, t)
-          if (j && k > -1) indices.push(i - 4, i - 3, i, i - 4, i, i - 1)
+          if (j && k > -1 && clear[corner] && clear[corner - 4]) {
+            if (clear[corner - 3]) indices.push(i - 4, i - 3, i)
+            if (clear[corner - 1]) indices.push(i - 4, i, i - 1)
+          }
         }
       }
     }
@@ -538,6 +643,16 @@ export function createTree(scene, course) {
     decorated = [],
     caps = []
   const palette = [0xbc0621, 0xe6142b, 0xffbb47, 0xf5c974, 0xdce6f0, 0x137583]
+  for (const { tip, r, center } of tunnelOrnaments) {
+    if (blocked(center, r)) continue
+    const scale = new V(r, r, r)
+    const color = new THREE.Color(palette[ornaments.length % palette.length])
+    ornaments.push({ p: center, scale, color })
+    if (ornaments.length % 2) decorated.push({ p: center, scale })
+    const neck = center.clone().addScaledVector(up, r)
+    caps.push({ p: neck, scale: new V(0.2, 0.18, 0.2).multiplyScalar(r) })
+    hooks.push(segment(neck, tip, 0.015))
+  }
   for (const tip of [...anchors, ...pendants]) {
     const pendant = pendants.includes(tip)
     const r = pendant ? 0.73 : 0.54 + random() * 0.77
@@ -546,6 +661,7 @@ export function createTree(scene, course) {
     center.y -= pendant ? 3.34 : r * stretch + 0.38 + random() * 0.76
     if (center.y < 2 || (!pendant && limit(center.y, angle(center)) < Math.hypot(center.x, center.z) + r))
       continue
+    if (blocked(center, r * stretch)) continue
     if (bulbs.some((p) => p.distanceToSquared(center) < (r * stretch + 0.18) ** 2)) continue
     if (wires.some((w) => w.p.distanceToSquared(center) < (r * stretch + 0.1) ** 2)) continue
     if (ornaments.some((o) => o.p.distanceToSquared(center) < (o.scale.y + r * stretch + 0.52) ** 2)) continue
