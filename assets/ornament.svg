@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="g" cx=".38" cy=".25" r=".76">
+      <stop stop-color="#ff866f"/>
+      <stop offset=".44" stop-color="#f30616"/>
+      <stop offset="1" stop-color="#84071c"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="7" r="5" fill="none" stroke="#eebe5f" stroke-width="3"/>
+  <path fill="#ffcd6e" d="M23 10h18v10H23z"/>
+  <circle cx="32" cy="38" r="24" fill="url(#g)"/>
+  <path fill="#ffe295" fill-rule="evenodd" d="
+    M26 20 Q27 19.5 28 20 L36 24 Q37 24.5 37 26 V33 Q37 34 36 34.5 L28 39 Q27 39.5 26 39 L18 34.5 Q17 34 17 33 V26 Q17 24.5 18 24 Z
+    M26 23 V36 L34 32 V27 Z
+    M36 36 Q37 35.5 38 36 L46 40 Q47 40.5 47 42 V49 Q47 50 46 50.5 L38 55 Q37 55.5 36 55 L28 50.5 Q27 50 27 49 V42 Q27 40.5 28 40 Z
+    M30 43 V48 L37 52 L44 48 V43 L37 46.5 Z"/>
+</svg>
