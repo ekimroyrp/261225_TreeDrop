@@ -142,6 +142,93 @@ test('regular takeoffs curl across the full deck and still accept a late jump', 
   }
 })
 
+test('steering back over either rail before touchdown saves a jump, including on a narrowing road', () => {
+  for (const side of [-1, 1]) {
+    for (const [d, offset] of [[0, 1.28], [45, 0]]) {
+      const events = []
+      const race = new Race(course, (e) => events.push(e))
+      race.start(true)
+      race.place(d)
+      advance(race, () => race.phase === 'race')
+      race.speed = 10
+      race.x = side * offset
+      race.jump()
+      let overRail = false
+      for (let i = 0; i < 150 && race.air; i++) {
+        race.step(STEP, { drive: 1, steer: i < 55 ? side : -side })
+        assert.equal(race.phase, 'race')
+        if (race.air && Math.abs(race.x) > race.frame.width / 2 + 0.02) overRail = true
+      }
+      assert.ok(overRail)
+      assert.ok(Math.abs(race.x) < race.frame.width / 2)
+      assert.equal(events.filter((e) => e === 'land').length, 1)
+      assert.equal(race.crashes, 0)
+    }
+  }
+})
+
+test('a rim catch lands once, but a short or wide jump falls without a false landing', () => {
+  const gap = course.gaps[3]
+  for (const [d, steer, caught] of [[gap.d - 5.8, 0, true], [gap.d - 6.8, 0, false], [0, 1, false]]) {
+    const events = []
+    const race = new Race(course, (e) => events.push(e))
+    race.start(true)
+    race.place(d)
+    advance(race, () => race.phase === 'race')
+    race.speed = 9.45
+    race.jump()
+    advance(race, () => !race.air || race.phase === 'fall', { drive: 0, steer })
+    if (caught) {
+      assert.ok(race.d < gap.end && gap.end - race.d <= RADIUS)
+      advance(race, () => race.d > gap.end + 1)
+      assert.equal(race.phase, 'race')
+      assert.equal(race.crashes, 0)
+      assert.equal(events.filter((e) => e === 'land').length, 1)
+    } else {
+      assert.equal(race.phase, 'fall')
+      assert.ok(race.height <= 0 && race.tumble.velocity.y < 0)
+      assert.ok(!events.includes('land'))
+    }
+  }
+})
+
+test('holding brake over every gap allows the jump to finish before braking resumes', () => {
+  const input = { drive: -1, steer: 0 }
+  for (const gap of course.gaps) {
+    const race = new Race(course)
+    race.start(true)
+    race.place(gap.d - 7)
+    advance(race, () => race.phase === 'race')
+    race.speed = 12.2
+    advance(race, () => race.d >= gap.d - 5.15, input)
+    race.jump()
+    advance(race, () => !race.air || race.phase === 'fall', input)
+    assert.equal(race.phase, 'race')
+    assert.ok(race.d >= gap.end)
+    const landingSpeed = race.speed
+    race.step(STEP, input)
+    assert.ok(race.speed < landingSpeed)
+  }
+})
+
+test('landing on the last step of a takeoff still allows a jump across the gap', () => {
+  const race = new Race(course)
+  race.start(true)
+  race.place(794.25)
+  advance(race, () => race.phase === 'race')
+  race.speed = 10
+  const input = { drive: 1, steer: 0 }
+  race.jump()
+  advance(race, () => !race.air || race.phase === 'fall', input)
+  assert.equal(race.phase, 'race')
+  const gap = course.gaps[4]
+  assert.ok(race.d >= gap.d && race.d - gap.d < race.speed * STEP)
+  race.jump()
+  advance(race, () => !race.air, input)
+  assert.ok(race.d > gap.end)
+  assert.equal(race.crashes, 0)
+})
+
 test('every missed jump and both rail exits preserve the actual direction and speed of travel', () => {
   const race = new Race(course)
   const misses = course.gaps.map((gap) => [gap.d - 5, 0])
@@ -387,10 +474,33 @@ test('each right-hand ramp launches through its ring and lands on the shortcut w
       assert.equal(race.branch, ring)
       assert.ok(race.height <= JUMP_HEIGHT && Math.abs(race.height + RADIUS - 2.25) < 0.2)
       advance(race, () => !race.air, input)
-      assert.ok(race.d >= ring.d + 7.5 && race.d < ring.end - 7.5)
+      assert.ok(race.d >= ring.deckStart && race.d < ring.deckEnd)
       assert.equal(race.height, 0)
       assert.equal(race.crashes, 0)
     }
+  }
+})
+
+test('early jumps through rings and jumps off shortcuts touch down only on solid track', () => {
+  const input = { drive: 1, steer: 0 }
+  for (const ring of course.rings) {
+    const race = new Race(course)
+    race.start(true)
+    race.place(ring.d - 10)
+    advance(race, () => race.phase === 'race')
+    race.x = ring.x
+    race.speed = 12.2
+    advance(race, () => race.d >= ring.d - 9.8, input)
+    race.jump()
+    advance(race, () => !race.air, input)
+    assert.equal(race.branch, ring)
+    assert.ok(race.d >= ring.deckStart && race.d < ring.deckEnd)
+    advance(race, () => race.d >= ring.deckEnd - 14, input)
+    race.jump()
+    advance(race, () => !race.air, input)
+    assert.ok(race.d >= ring.end)
+    assert.equal(race.branch, null)
+    assert.equal(race.crashes, 0)
   }
 })
 
