@@ -1,11 +1,14 @@
 # 261225_TreeDrop
 
-TreeDrop is a browser time trial inside a decorated Christmas tree. Drop from a branch as a glass ornament, dodge presents, jump through rings and race down a spiraling ribbon to a gift box.
+TreeDrop is a browser time trial inside a decorated Christmas tree. Drop from a branch as a glass ornament, weave through tunnels of pine branches, dodge gingerbread men and race down a spiraling ribbon to a gift box.
 
 ## Features
 
 - A 2–3 minute course with four vertical loops, rolling hills, 15 single-ornament stretches and four shortcuts.
 - A glossy red ornament with the same textured gold logo on both sides.
+- Seven tunnels strung with lights, eight breakaway glass bridges and ten moving gingerbread men.
+- A moonlit room with a flickering fireplace, a reading nook and drifting clouds and snow outside.
+- An original instrumental score, *Through the Boughs*, with celesta, bells and strings.
 - A chase camera that goes upside down, a cinematic opening and glass that shatters on impact.
 - Checkpoint retries and personal bests saved in the current browser.
 - Adaptive quality targeting 60 FPS with Three.js WebGPU and a WebGL 2 fallback.
@@ -31,7 +34,9 @@ Run `npm test` to check the course, jumps, controls and timing. Add `?backend=we
 
 The ball coasts on its own. Press Space or touch Jump as you reach the arrows before a gap. Each press launches the ornament immediately. Wait until you land to jump again.
 
-Aim right through the gold rings to reach faster paths. A fall keeps the time already spent racing and returns you to your last checkpoint. The crash sequence is untimed.
+Aim right through the gold rings to reach faster paths. Dodge or jump over moving gingerbread men. Glass panels break behind you as you roll across them. A fall keeps the time already spent racing and returns you to your last checkpoint. The crash sequence is untimed.
+
+The speaker button mutes the music and sound effects together. The game remembers your choice in the current browser.
 
 ## Artwork
 
