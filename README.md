@@ -36,7 +36,7 @@ Run `npm test` to check the course, jumps, controls and timing. Add `?backend=we
 | Pause | Esc or P | Pause button |
 | Skip the intro or a crash once Skip appears | Space | Skip button |
 
-The ball coasts on its own. Press Space or tap Jump at the arrows as the track curls up before a gap. Each press launches the ornament immediately. Wait until you land to jump again.
+The ball coasts on its own. Press Space or tap Jump at the arrows as the track curls up before a gap. Each press launches the ornament immediately. You can steer back over a rail in midair. Hold the brake during a jump to slow down on landing. Wait until you land to jump again.
 
 Steer onto a green ramp on the right to launch through a gold ring automatically and take a shortcut. Stay in the middle to follow the main track. Dodge or jump over moving gingerbread men. Glass panels start cracking on contact. Keep rolling at cruising speed or jump before the glass gives way beneath you. A fall keeps the time already spent racing and returns you to your last checkpoint. The crash sequence is untimed.
 
