@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { at, shortcut } from './course.js'
+import { createGlass } from './glass.js'
 
 const tau = Math.PI * 2
 const mat = (color, metalness = 0.12, roughness = 0.37) =>
@@ -137,7 +138,7 @@ const basis = (f) =>
     new T.Matrix4().makeBasis(f.right, f.up, f.forward.clone().negate())
   )
 
-export function createTrack(scene, course) {
+export function createTrack(scene, course, onCrack) {
   const group = new T.Group()
   scene.add(group)
   const gold = mat(0xffc45b, 0.78, 0.21),
@@ -173,7 +174,7 @@ export function createTrack(scene, course) {
     if (!batch.has(geo)) batch.set(geo, [])
     batch.get(geo).push(new T.Matrix4().compose(p, q, new T.Vector3(x, y, z)))
   }
-  function segment(start, end, ring) {
+  function segment(start, end, ring, railsOnly = false) {
     const frames = []
     const n = Math.ceil((end - start) / 0.41)
     for (let k = 0; k <= n; k++) {
@@ -181,15 +182,17 @@ export function createTrack(scene, course) {
       frames.push({ d, f: ring ? shortcut(course, ring, d) : sample(d) })
     }
     const bottom = ring ? -0.12 : -0.26
-    const top = ring ? fast : lanes
-    top.add(
-      frames,
-      Array.from({ length: 9 }, (_, i) => [i / 4 - 1, 0, 0, i / 8])
-    )
-    underside.add(frames, [
-      [-1, 0, bottom, 0],
-      [1, 0, bottom, 1],
-    ])
+    if (!railsOnly) {
+      const top = ring ? fast : lanes
+      top.add(
+        frames,
+        Array.from({ length: 9 }, (_, i) => [i / 4 - 1, 0, 0, i / 8])
+      )
+      underside.add(frames, [
+        [-1, 0, bottom, 0],
+        [1, 0, bottom, 1],
+      ])
+    }
     for (const s of [-1, 1]) {
       const profile = [
         [s, 0, bottom, 0],
@@ -217,16 +220,25 @@ export function createTrack(scene, course) {
         lightPositions.push(p)
       }
     }
+    if (railsOnly) return
     for (const { f } of [frames[0], frames.at(-1)])
       instance(cube, rim, at(f, 0, -0.112), basis(f), f.width, 0.23, 0.115)
   }
   let start = -4
-  for (const gap of course.gaps) {
-    segment(start, gap.d)
-    start = gap.end
+  const glass = createGlass(group, course, onCrack)
+  const cuts = [...course.gaps, ...course.glass].sort((a, b) => a.d - b.d)
+  for (const cut of cuts) {
+    segment(start, cut.d)
+    if (course.glass.includes(cut)) segment(cut.d, cut.end, null, true)
+    start = cut.end
   }
   segment(start, course.length)
   for (const ring of course.rings) segment(ring.d + 7.5, ring.end - 7.5, ring)
+  for (const pane of glass.panels) {
+    if (course.glass.some((span) => span.d === pane.d)) continue
+    const f = sample(pane.d)
+    instance(cube, rim, at(f, 0, -0.089), basis(f), f.width, 0.106, 0.053)
+  }
   const deck = mat(0xf1ca9f, 0.64, 0.29)
   deck.map = roadMap()
   const bonus = mat(0xffe882, 0.53, 0.27)
@@ -292,6 +304,7 @@ export function createTrack(scene, course) {
     for (const s of [-1, 1]) part(loop, gold, s * 0.19, 1.062, 0, 0.88, 0.47, 0.8, s * 0.48)
   }
   course.obstacles.forEach((o, i) => {
+    if (o.gingerbread) return
     const f = sample(o.d)
     instance(marker, ao, at(f, o.x, 0.058), basis(f).multiply(twist), 2.03, 2, 1)
     present(at(f, o.x), basis(f), 1.08, i % 2 ? red : emerald)
@@ -362,7 +375,8 @@ export function createTrack(scene, course) {
   group.add(halos)
   const transform = new T.Matrix4(),
     scale = new T.Vector3(1.33, 1.33, 1)
-  function update(camera) {
+  function update(camera, race) {
+    glass.update(race)
     let n = 0
     for (const p of lightPositions) {
       if (p.distanceToSquared(camera.position) > 850) continue
