@@ -4,10 +4,14 @@ TreeDrop is a browser time trial inside a decorated Christmas tree. Drop from a 
 
 ## Features
 
-- A 2–3 minute course with four vertical loops, rolling hills, 15 single-ornament stretches and four shortcuts.
+- A 2–3 minute course with four vertical loops, rolling hills and 15 single-ornament stretches.
+- Nine gaps with upward-curving takeoffs and four green launch ramps that send you through shortcut rings.
 - A glossy red ornament with the same textured gold logo on both sides.
-- Seven tunnels strung with lights, eight breakaway glass bridges and ten moving gingerbread men.
-- A moonlit room with a flickering fireplace, a reading nook and drifting clouds and snow outside.
+- Thirteen passages through the tree, including two before the first loop and sweeping turns around the trunk.
+- Eight glass bridges that collapse if you slow down and ten moving gingerbread men.
+- Moonbeams, drifting dust and warm haze in a room with a flickering fireplace and a reading nook.
+- Depth of field follows the ornament and keeps the track ahead in focus.
+- A starry sky with a cratered moon, moving clouds and snow falling over a mountain forest.
 - An original instrumental score, *Through the Boughs*, with celesta, bells and strings.
 - A chase camera that goes upside down, a cinematic opening and glass that shatters on impact.
 - Checkpoint retries and personal bests saved in the current browser.
@@ -30,11 +34,11 @@ Run `npm test` to check the course, jumps, controls and timing. Add `?backend=we
 | Brake | S or down | Pull down |
 | Jump | Space | Jump button |
 | Pause | Esc or P | Pause button |
-| Skip a cutscene | Space | Skip button |
+| Skip the intro or a crash once Skip appears | Space | Skip button |
 
-The ball coasts on its own. Press Space or touch Jump as you reach the arrows before a gap. Each press launches the ornament immediately. Wait until you land to jump again.
+The ball coasts on its own. Press Space or tap Jump at the arrows as the track curls up before a gap. Each press launches the ornament immediately. Wait until you land to jump again.
 
-Aim right through the gold rings to reach faster paths. Dodge or jump over moving gingerbread men. Glass panels break behind you as you roll across them. A fall keeps the time already spent racing and returns you to your last checkpoint. The crash sequence is untimed.
+Steer onto a green ramp on the right to launch through a gold ring automatically and take a shortcut. Stay in the middle to follow the main track. Dodge or jump over moving gingerbread men. Glass panels start cracking on contact. Keep rolling at cruising speed or jump before the glass gives way beneath you. A fall keeps the time already spent racing and returns you to your last checkpoint. The crash sequence is untimed.
 
 The speaker button mutes the music and sound effects together. The game remembers your choice in the current browser.
 
