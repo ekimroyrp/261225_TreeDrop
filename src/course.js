@@ -1,6 +1,8 @@
-import { Vector3, MathUtils } from 'three/webgpu'
+import { CubicBezierCurve3, Vector3, MathUtils } from 'three/webgpu'
 
 export const RADIUS = 0.43
+export const RAMP_HALF_WIDTH = 0.74
+export const RAMP_FLAT = 0.56
 export const { clamp, lerp, smoothstep } = MathUtils
 const TAU = Math.PI * 2
 const vertical = new Vector3(0, 1, 0)
@@ -97,17 +99,71 @@ const hills = [
   [1463, 17, 3.6],
 ]
 
-// Center, approach length and inward travel measured on the original spiral.
-// Carry the portals and gameplay markers through the same distance remapping.
-const dives = [
-  [59, 19, 5.3],
-  [193, 31, 9.7],
-  [331, 28, 9.3],
-  [610, 37, 12],
-  [848, 30, 11.8],
-  [1067, 53, 16],
-  [1435, 41, 14],
+// Departure, rejoin, signed waypoint radius, yaw from the chord, then
+// handle lengths at the spiral and the waypoint as fractions of each leg.
+const crossings = [
+  [11, 39, 6.1, 0.05, 0.44, 0.32],
+  [44, 87, 5.8, 0.02, 0.46, 0.3],
+  [159, 223, 8.6, 0.37, 0.4, 0.55],
+  [285, 359, 8.6, 0.1, 0.48, 0.32],
+  [441, 500, 15, -0.06, 0.48, 0.32],
+  [567, 659, 8.2, 0, 0.48, 0.31],
+  [669, 726, 13, 0, 0.56, 0.36],
+  [816, 872, 12, 0.01, 0.56, 0.36],
+  [927, 986, 14, 0.07, 0.56, 0.36],
+  [992, 1112, 8.2, 0.03, 0.57, 0.28],
+  [1126, 1190, 15, -0.22, 0.56, 0.36],
+  [1236, 1300, 19, -0.03, 0.56, 0.38],
+  [1363, 1486, -10, 1.2, 0.6, 0.5],
 ]
+
+// The upper whorls need enough depth to enclose the first two runs.
+export function canopyRadius(y) {
+  const crown = smoothstep(y, 65, 80) * (1 - smoothstep(y, 87, 105))
+  return Math.max(0.2, (108 - y) * 0.415 + 3.5 * crown)
+}
+
+// Leave and rejoin tangentially. The two curves share a tangent beside the
+// trunk, so the ride can wind either way around it without a sharp corner.
+function crossTree(path, start, end, offset, yaw, outer, inner) {
+  const first = path.findIndex((n) => n.s >= start)
+  const last = path.findIndex((n) => n.s >= end)
+  const flat = (i) => path[i].p.clone().setY(0)
+  const tangent = (i) => flat(i + 1).sub(flat(i - 1)).normalize()
+  const a = flat(first), b = flat(last)
+  const direction = b.clone().sub(a).normalize().applyAxisAngle(vertical, yaw)
+  const middle = direction.clone().cross(vertical).multiplyScalar(offset)
+  function curve(p, q, from, to, startArm, endArm) {
+    const span = p.distanceTo(q)
+    return new CubicBezierCurve3(
+      p,
+      p.clone().addScaledVector(from, span * startArm),
+      q.clone().addScaledVector(to, -span * endArm),
+      q,
+    )
+  }
+  const enter = curve(a, middle, tangent(first), direction, outer, inner)
+  const leave = curve(middle, b, direction, tangent(last), inner, outer)
+  const split = enter.getLength()
+  const length = split + leave.getLength()
+  const span = path[last].s - path[first].s
+  for (let i = first + 1; i < last; i++) {
+    const node = path[i]
+    const t = (node.s - path[first].s) / span
+    const s = span * t + (length - span) * smoothstep(t, 0, 1)
+    const point = s < split ? enter.getPointAt(s / split) : leave.getPointAt((s - split) / leave.getLength())
+    node.p.set(point.x, node.p.y, point.z)
+  }
+  // Bank with the actual bend, including where the track curls back out.
+  for (let i = first + 1; i < last; i++) {
+    const before = tangent(Math.max(i - 10, first))
+    const after = tangent(Math.min(i + 10, last))
+    const bend = before.cross(after).y
+    const mix = smoothstep(Math.min(path[i].s - start, end - path[i].s), 0, 6)
+    path[i].bank = lerp(path[i].bank, clamp(bend * 0.92, -0.32, 0.32), mix)
+  }
+  return { first, last }
+}
 
 function shapePath(path, markers) {
   let length = 0
@@ -120,14 +176,6 @@ function shapePath(path, markers) {
     for (const [center, span, h] of hills) {
       const t = Math.abs(old - center) / span
       if (t < 1) node.p.y += h * 0.5 * (1 + Math.cos(Math.PI * t))
-    }
-    for (const [center, span, depth] of dives) {
-      const t = Math.abs(old - center) / span
-      if (t >= 1) continue
-      const r = Math.hypot(node.p.x, node.p.z)
-      const scale = 1 - (depth / r) * 0.5 * (1 + Math.cos(Math.PI * t))
-      node.p.x *= scale
-      node.p.z *= scale
     }
     if (i) length += node.p.distanceTo(path[i - 1].p)
     node.s = length
@@ -214,14 +262,21 @@ export function createCourse() {
     const base = 5.1 + 0.45 * Math.sin(node.s * 0.118)
     node.width = lerp(lerp(base, 1.34, narrow * smoothstep(clear, 8, 13)), 7.85, wide)
   }
-  const tunnels = dives.map(([center, span]) => ({ d: center - span * 0.53, end: center + span * 0.53 }))
+  const cuts = crossings.map((cut) => crossTree(path, ...cut))
   const glass = [16, 319, 448, 570, 696, 934, 1115, 1285].map((d) => ({ d, end: d + 14 }))
   const markers = []
-  for (const object of [...loopRanges, ...gaps, ...rings, ...obstacles, ...tunnels, ...glass]) {
+  for (const object of [...loopRanges, ...gaps, ...rings, ...obstacles, ...glass]) {
     for (const key of ['d', 'start', 'end']) if (key in object) markers.push({ object, key, s: object[key] })
   }
   checkpoints.forEach((s, key) => markers.push({ object: checkpoints, key, s }))
   const length = shapePath(path, markers)
+  // The lighting and the branches follow the actual canopy crossings.
+  const tunnels = cuts.map(({ first, last }) => {
+    const inside = ({ p }) => Math.hypot(p.x, p.z) < canopyRadius(p.y)
+    while (first < last && !inside(path[first])) first++
+    while (last > first && !inside(path[last])) last--
+    return { d: path[first].s, end: path[last].s }
+  })
   function sample(s) {
     const d = clamp(s, 0, length)
     let a = 0,
@@ -249,7 +304,24 @@ export function createCourse() {
       loop: x.loop || y.loop,
     }
   }
-  return { sample, length, loopRanges, gaps, obstacles, rings, checkpoints, tunnels, glass }
+  // Only the right lane launches. Leave the middle of the road clear.
+  const ramps = rings.map(({ d, x }) => ({ d: d - 8.2, end: d - 4.6, x }))
+  const takeoffs = gaps.map(({ d }) => ({ d: d - 4.2, end: d, fullWidth: true }))
+  const slopes = [...ramps, ...takeoffs]
+  const rampAt = (d) => slopes.find((r) => d >= r.d && d <= r.end)
+  return { sample, length, loopRanges, gaps, obstacles, rings, ramps, rampAt, checkpoints, tunnels, glass }
+}
+
+// Shared by the riding surface and the mesh, including the sloping shoulders.
+export function rampHeight(ramp, d, x) {
+  const t = clamp((d - ramp.d) / (ramp.end - ramp.d), 0, 1)
+  if (ramp.fullWidth) return 0.6 * t * t
+  const shoulder = (RAMP_HALF_WIDTH - Math.abs(x - ramp.x)) / (RAMP_HALF_WIDTH - RAMP_FLAT)
+  return 0.62 * t * t * clamp(shoulder, 0, 1)
+}
+
+export function rampPitch(ramp, d, height) {
+  return d > ramp.d ? Math.atan(2 * height / (d - ramp.d)) : 0
 }
 
 export function at(frame, side = 0, height = 0, ahead = 0) {
