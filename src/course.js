@@ -270,6 +270,10 @@ export function createCourse() {
   }
   checkpoints.forEach((s, key) => markers.push({ object: checkpoints, key, s }))
   const length = shapePath(path, markers)
+  for (const ring of rings) {
+    ring.deckStart = ring.d + 7.5
+    ring.deckEnd = ring.end - 7.5
+  }
   // The lighting and the branches follow the actual canopy crossings.
   const tunnels = cuts.map(({ first, last }) => {
     const inside = ({ p }) => Math.hypot(p.x, p.z) < canopyRadius(p.y)
