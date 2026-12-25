@@ -1,42 +1,6 @@
 import * as T from 'three/webgpu'
 import { at, lerp, smoothstep } from './course.js'
-
-// Contact breaks the surface behind the rider. The rails remain continuous,
-// so even a slow crossing is safe. A jump can leave whole panes untouched.
-export class GlassPanels {
-  constructor(spans, onCrack) {
-    this.onCrack = onCrack
-    this.bridges = spans.map(({ d, end }) => {
-      const n = Math.ceil((end - d) / 2.4)
-      return Array.from({ length: n }, (_, i) => ({
-        d: lerp(d, end, i / n),
-        end: lerp(d, end, (i + 1) / n),
-        impact: null,
-      }))
-    })
-    this.panels = this.bridges.flat()
-  }
-
-  update(race) {
-    const { phase, d, x, air, branch, elapsed } = race
-    if (d < this.previous || phase === 'return' || phase === 'intro' || phase === 'drop') {
-      for (const panel of this.panels) panel.impact = null
-    } else if (phase === 'race' && !air && !branch) {
-      // Sweep continuous ground contact across frame skips. Landing is a
-      // point contact, so never mark the glass passed over while airborne.
-      const from = this.previous ?? d
-      for (const panel of this.panels) {
-        if (panel.impact || d < panel.d || from >= panel.end) continue
-        const contact = Math.max(from, panel.d)
-        const time = from < d ? lerp(this.lastTime, elapsed, (contact - from) / (d - from)) : elapsed
-        panel.impact = { d: contact, x, time }
-        this.onCrack?.(panel)
-      }
-    }
-    this.previous = phase === 'race' && !air && !branch ? d : undefined
-    this.lastTime = elapsed
-  }
-}
+import { glassLayout } from './race.js'
 
 // The clear center lets the lower coils show through. Etched edges, a pair
 // of reflected light bands and tiny inclusions catch light on approach.
@@ -80,7 +44,6 @@ function crystal(rand) {
     metalness: 0.38,
     roughness: 0.08,
     transparent: true,
-    depthWrite: false,
     side: T.DoubleSide,
     forceSinglePass: true,
   })
@@ -192,7 +155,7 @@ function makeBridge(panels, sample, rand, material) {
   geometry.boundingSphere.radius += 3
   const p = new T.Vector3(), n = new T.Vector3(), center = new T.Vector3(), spin = new T.Quaternion()
   function update(race, now) {
-    if (!panels.some((panel) => panel.impact)) {
+    if (!panels.some((panel) => race.glass[panel.index])) {
       if (geometry.drawRange.count === indices.length) return
       mesh.visible = true
       geometry.setDrawRange(0, indices.length)
@@ -208,7 +171,7 @@ function makeBridge(panels, sample, rand, material) {
     if (!mesh.visible) return
     let changed = false
     for (const pane of panes) {
-      const hit = pane.panel.impact
+      const hit = race.glass[pane.panel.index]
       if (!hit || pane.settled) continue
       changed = true
       let remaining = false
@@ -219,11 +182,11 @@ function makeBridge(panels, sample, rand, material) {
           remaining = true
           continue
         }
-        // Use actual progress for release so braking never opens a hole
-        // under the rider. Let loose shards keep falling during a crash.
-        if (shard.launch === null && (race.d >= d || race.phase !== 'race')) {
+        // Pieces peel away behind the rider. The rest of the pane loses
+        // support on the same clock as the physics, even across frame skips.
+        if (shard.launch === null && (race.d >= d || now >= hit.collapse || race.phase !== 'race')) {
           const passed = race.phase === 'race' && race.speed > 0 ? (race.d - d) / race.speed : 0
-          shard.launch = now - Math.min(passed, age)
+          shard.launch = Math.min(hit.collapse, now - Math.min(passed, age))
         }
         const t = shard.launch === null ? 0 : now - shard.launch
         const crack = smoothstep(age, 0, 0.035)
@@ -258,17 +221,16 @@ function makeBridge(panels, sample, rand, material) {
   return { mesh, update }
 }
 
-export function createGlass(group, course, onCrack) {
-  const deck = new GlassPanels(course.glass, onCrack)
+export function createGlass(group, course) {
+  const layout = glassLayout(course.glass)
   let seed = 1448
   const rand = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296
   const material = crystal(rand)
-  const bridges = deck.bridges.map((panels) => makeBridge(panels, course.sample, rand, material))
+  const bridges = layout.map((panels) => makeBridge(panels, course.sample, rand, material))
   for (const bridge of bridges) group.add(bridge.mesh)
   function update(race) {
-    deck.update(race)
     const age = race.phase === 'fall' ? race.age : race.phase === 'break' ? race.tumble.flight + race.age : 0
     for (const bridge of bridges) bridge.update(race, race.elapsed + age)
   }
-  return { panels: deck.panels, update }
+  return { panels: layout.flat(), update }
 }
