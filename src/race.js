@@ -1,4 +1,4 @@
-import { RADIUS, at, clamp, obstacleX, shortcut } from './course.js'
+import { RADIUS, at, clamp, lerp, obstacleX, rampHeight, shortcut } from './course.js'
 
 export const STEP = 1 / 120
 export const INTRO = 5.9
@@ -7,12 +7,27 @@ export const GRAVITY = 14.6
 export const DROP_HEIGHT = 0.5 * GRAVITY * DROP * DROP
 const JUMP_SPEED = 7.5
 export const JUMP_HEIGHT = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY)
+export const GLASS_SPEED = 6.7
 const idle = { steer: 0, drive: 0 }
+
+// The crossbars and the simulation use exactly the same pane boundaries.
+export function glassLayout(spans) {
+  let index = 0
+  return spans.map(({ d, end }) => {
+    const count = Math.ceil((end - d) / 2.4)
+    return Array.from({ length: count }, (_, i) => ({
+      d: lerp(d, end, i / count),
+      end: lerp(d, end, (i + 1) / count),
+      index: index++,
+    }))
+  })
+}
 
 export class Race {
   constructor(course, emit = () => {}) {
     this.course = course
     this.emit = emit
+    this.panes = glassLayout(course.glass).flat()
     this.start()
   }
 
@@ -36,9 +51,11 @@ export class Race {
       roll: 0,
       lean: 0,
       branch: null,
+      launch: false,
       hit: 0,
       hitObstacle: null,
       air: false,
+      glass: [],
     })
   }
 
@@ -52,47 +69,80 @@ export class Race {
     return this.branch ? shortcut(this.course, this.branch, this.d) : this.course.sample(this.d)
   }
   get position() {
-    return at(this.frame, this.x, this.height + RADIUS)
+    return this.positionOn(this.frame)
+  }
+  positionOn(frame) {
+    const remaining = this.branch ? this.branch.end - this.d : Infinity
+    const lift = remaining < 7.5 ? 0.54 * Math.sin((Math.PI * remaining) / 7.5) : 0
+    return at(frame, this.x, this.height + RADIUS + lift)
   }
   get gap() {
     return this.course.gaps.find((g) => this.d >= g.d && this.d < g.end)
   }
+  get ramp() {
+    return this.course.rampAt(this.d)
+  }
   jump() {
     if (this.phase !== 'race' || this.air || this.frame.loop) return
-    this.vy = JUMP_SPEED
+    // A manual jump from the curved deck and a launch off its lip both
+    // peak at the usual jump height, inside the ring and clear of branches.
+    this.vy = Math.sqrt(2 * GRAVITY * (JUMP_HEIGHT - this.height))
     this.air = true
     this.emit('jump', this)
   }
+  get canSkip() {
+    // A late jump or a second touch must not instantly dismiss the fall.
+    if (this.phase === 'intro') return true
+    if (this.phase !== 'fall' && this.phase !== 'break') return false
+    const elapsed = this.phase === 'break' ? this.tumble.flight + this.age : this.age
+    return elapsed >= 0.65
+  }
   skip() {
     if (this.phase === 'intro' || this.phase === 'return') this.enter('drop')
-    else if (this.phase === 'fall' || this.phase === 'break') this.respawn()
+    else if (this.canSkip) this.respawn()
   }
   respawn() {
     this.place(this.course.checkpoints[this.checkpoint])
     this.enter('return')
   }
-  fall() {
-    const f = this.frame
+  fall(previous, dt, throughGlass = false) {
     const p = this.position
-    // Keep the tumble out on the room side of the tree and clear of the lower coils.
-    const out = p.clone().setY(0).normalize()
-    const flight = 0.52 + Math.sqrt(Math.max(0, p.y - 0.5)) * 0.22
-    const velocity = f.forward
-      .clone()
-      .setY(0)
-      .normalize()
-      .multiplyScalar(this.speed * 0.75)
-    velocity.addScaledVector(out, Math.max(5, (54 - p.clone().setY(0).length()) / flight))
-    velocity.y = 1.35
-    this.tumble = { p, out, velocity, flight, g: (2 * (p.y - 0.5 + velocity.y * flight)) / (flight * flight) }
+    // Measure world motion across the final step, including steering,
+    // banking and any jump. Only gravity bends the free-flight path.
+    const velocity = p.clone().sub(previous).multiplyScalar(1 / dt)
+    if (throughGlass) {
+      // The collapsing pane absorbs some speed as it drops away.
+      velocity.multiplyScalar(0.34)
+      velocity.y = Math.min(-2.8, velocity.y)
+    }
+    const impactSpeed = Math.sqrt(velocity.y ** 2 + 2 * GRAVITY * (p.y - 0.5))
+    const flight = (velocity.y + impactSpeed) / GRAVITY
+    this.tumble = { p, velocity, flight }
     this.crashes++
     this.enter('fall')
   }
   tumbleAt(t) {
-    const b = this.tumble
-    const p = b.p.clone().addScaledVector(b.velocity, t)
-    p.y -= 0.5 * b.g * t * t
+    const { p: start, velocity } = this.tumble
+    const p = start.clone().addScaledVector(velocity, t)
+    p.y -= 0.5 * GRAVITY * t * t
     return p
+  }
+
+  glassGaveWay(from) {
+    const pane = this.panes.find((p) => this.d >= p.d && this.d < p.end)
+    if (!pane) return false
+    // Once within one radius of the next crossbar the rider can roll
+    // onto it. Until then, outrun the cracks or jump to clear the hole.
+    const support = pane.end - RADIUS
+    let hit = this.glass[pane.index]
+    if (!hit) {
+      const d = Math.max(from, pane.d)
+      const time = this.elapsed - (this.d - d) / this.speed
+      const collapse = time + (support - pane.d) / GLASS_SPEED
+      hit = this.glass[pane.index] = { d, x: this.x, time, collapse }
+      this.emit('crack', this)
+    }
+    return this.d < support && this.elapsed >= hit.collapse
   }
 
   step(dt, input = idle) {
@@ -127,11 +177,15 @@ export class Race {
     this.elapsed += dt
     const { course } = this
     const f = this.frame
+    const previous = this.positionOn(f)
     const oldD = this.d
+    const ramp = this.ramp
+    const wasAirborne = this.air
     const slope = clamp(-f.forward.y, -0.42, 0.46)
     const targetSpeed = 9.45 + slope * 5 + (input.drive > 0 ? 2.75 : 4.8) * input.drive
     this.speed += (targetSpeed - this.speed) * dt * (input.drive < 0 ? 2.8 : 1.5)
     if (f.loop) this.speed = Math.max(this.speed, 8.9)
+    if (this.launch) this.speed = Math.max(this.speed, 11)
     if (this.branch) this.speed = Math.max(16.8, this.speed)
     this.d += this.speed * dt
     this.roll += (this.speed * dt) / RADIUS
@@ -141,15 +195,27 @@ export class Race {
     this.x += this.vx * dt
     this.lean += (this.vx * dt) / RADIUS
     this.hit = Math.max(0, this.hit - dt)
+    const gap = this.gap
+    const floor = ramp ? rampHeight(ramp, this.d, this.x) : 0
     if (this.air) {
       this.height += this.vy * dt - 0.5 * GRAVITY * dt * dt
       this.vy -= GRAVITY * dt
-      if (this.height <= 0) {
+      if (this.height <= floor) {
         this.air = false
-        this.height = 0
+        this.launch = false
+        this.height = floor
         this.vy = 0
         this.emit('land', this)
       }
+    } else if (!gap || ramp) {
+      // Keep the lip height during the short grace period for a late press.
+      this.height = floor
+    }
+    // Apply the launch assist at the same station even if the player
+    // jumped early. The center lane clears the ramp and gets no boost.
+    if (floor > 0 && !ramp.fullWidth && this.d >= ramp.end) {
+      this.launch = true
+      if (!this.air) this.jump()
     }
     if (this.d >= course.length) {
       this.d = course.length
@@ -166,12 +232,15 @@ export class Race {
       } else this.vx *= 0.86
     }
     if (abs > limit + 0.15) {
-      this.fall()
+      this.fall(previous, dt)
       return
     }
-    const gap = this.gap
     if (gap && !this.air && this.d > gap.d + 0.48 && gap.end - this.d > 0.36) {
-      this.fall()
+      this.fall(previous, dt)
+      return
+    }
+    if (!this.air && !this.branch && this.glassGaveWay(wasAirborne ? this.d : oldD)) {
+      this.fall(previous, dt, true)
       return
     }
     for (const o of course.obstacles) {
@@ -193,6 +262,7 @@ export class Race {
         Math.hypot(this.x - ring.x, this.height + RADIUS - 2.25) < 1.28
       ) {
         this.branch = ring
+        this.launch = false
         this.x -= ring.x
         this.shortcuts++
         this.emit('shortcut', this)
