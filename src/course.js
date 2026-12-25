@@ -9,6 +9,13 @@ const extent = 7200
 const loops = [1220, 2980, 4670, 6260]
 const spread = 3.38
 
+export const gingerPhase = (o, elapsed) => elapsed * 1.85 + o.d * 0.17
+
+// Both the cookie's animation and the contact test use the race clock.
+export function obstacleX(o, elapsed) {
+  return o.gingerbread ? o.x + 2.58 * Math.sin(gingerPhase(o, elapsed)) : o.x
+}
+
 // Spiral and loop centers are first laid out in tree space. The distance table
 // then gives the physics, camera and track builder the same arc-length scale.
 function buildPath() {
@@ -90,6 +97,18 @@ const hills = [
   [1463, 17, 3.6],
 ]
 
+// Center, approach length and inward travel measured on the original spiral.
+// Carry the portals and gameplay markers through the same distance remapping.
+const dives = [
+  [59, 19, 5.3],
+  [193, 31, 9.7],
+  [331, 28, 9.3],
+  [610, 37, 12],
+  [848, 30, 11.8],
+  [1067, 53, 16],
+  [1435, 41, 14],
+]
+
 function shapePath(path, markers) {
   let length = 0
   const stations = markers.sort((a, b) => a.s - b.s)
@@ -101,6 +120,14 @@ function shapePath(path, markers) {
     for (const [center, span, h] of hills) {
       const t = Math.abs(old - center) / span
       if (t < 1) node.p.y += h * 0.5 * (1 + Math.cos(Math.PI * t))
+    }
+    for (const [center, span, depth] of dives) {
+      const t = Math.abs(old - center) / span
+      if (t >= 1) continue
+      const r = Math.hypot(node.p.x, node.p.z)
+      const scale = 1 - (depth / r) * 0.5 * (1 + Math.cos(Math.PI * t))
+      node.p.x *= scale
+      node.p.z *= scale
     }
     if (i) length += node.p.distanceTo(path[i - 1].p)
     node.s = length
@@ -151,8 +178,10 @@ export function createCourse() {
         d += 42
       } else {
         const x = (n + i) % 2 ? -1.12 : 1.12
-        obstacles.push({ d, x }, { d: d + 9, x: -x })
-        if (room > 47 && i > 0) obstacles.push({ d: d + 19, x: 0 })
+        obstacles.push({ d, x })
+        if (room > 47 && i > 0) {
+          obstacles.push({ d: d + 9, x: -x }, { d: d + 19, x: 0, gingerbread: true })
+        } else obstacles.push({ d: d + 9, x: 0, gingerbread: true })
         d += 49
       }
       n++
@@ -185,8 +214,10 @@ export function createCourse() {
     const base = 5.1 + 0.45 * Math.sin(node.s * 0.118)
     node.width = lerp(lerp(base, 1.34, narrow * smoothstep(clear, 8, 13)), 7.85, wide)
   }
+  const tunnels = dives.map(([center, span]) => ({ d: center - span * 0.53, end: center + span * 0.53 }))
+  const glass = [16, 319, 448, 570, 696, 934, 1115, 1285].map((d) => ({ d, end: d + 14 }))
   const markers = []
-  for (const object of [...loopRanges, ...gaps, ...rings, ...obstacles]) {
+  for (const object of [...loopRanges, ...gaps, ...rings, ...obstacles, ...tunnels, ...glass]) {
     for (const key of ['d', 'start', 'end']) if (key in object) markers.push({ object, key, s: object[key] })
   }
   checkpoints.forEach((s, key) => markers.push({ object: checkpoints, key, s }))
@@ -218,7 +249,7 @@ export function createCourse() {
       loop: x.loop || y.loop,
     }
   }
-  return { sample, length, loopRanges, gaps, obstacles, rings, checkpoints }
+  return { sample, length, loopRanges, gaps, obstacles, rings, checkpoints, tunnels, glass }
 }
 
 export function at(frame, side = 0, height = 0, ahead = 0) {
