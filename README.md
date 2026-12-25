@@ -1,50 +1,16 @@
 # 261225_TreeDrop
 
-TreeDrop is a browser time trial inside a decorated Christmas tree. Drop from a branch as a glass ornament, weave through tunnels of pine branches, dodge gingerbread men and race down a spiraling ribbon to a gift box.
+TreeDrop is a Christmas time trial for desktop and mobile browsers. You play as a red glass ornament that drops from a branch near the top of the tree. Race down a winding track, jump through gold rings to take shortcuts and land on the gift box below. A clean run takes about 2–3 minutes.
 
 ## Features
-
-- A 2–3 minute course with four vertical loops, rolling hills and 15 single-ornament stretches.
-- Nine gaps with upward-curving takeoffs and four green launch ramps that send you through shortcut rings.
-- A glossy red ornament with the same textured gold logo on both sides.
-- Thirteen passages through the tree, including two before the first loop and sweeping turns around the trunk.
-- Eight glass bridges that collapse if you slow down and ten moving gingerbread men.
-- Moonbeams, drifting dust and warm haze in a room with a flickering fireplace and a reading nook.
-- Depth of field follows the ornament and keeps the track ahead in focus.
-- A starry sky with a cratered moon, moving clouds and snow falling over a mountain forest.
-- An original instrumental score, *Through the Boughs*, with celesta, bells and strings.
-- A chase camera that goes upside down, a cinematic opening and glass that shatters on impact.
-- Checkpoint retries and personal bests saved in the current browser.
-- Adaptive quality targeting 60 FPS with Three.js WebGPU and a WebGL 2 fallback.
-
-## Getting started
-
-Use Node.js 22.12 or newer. Install dependencies with `npm ci`, then run `npm run dev` and open [TreeDrop](http://localhost:5174/).
-
-For a production build, run `npm run build`. Serve the contents of `dist` over HTTPS for phones and desktops. To preview it on a trusted local network, run `npm run preview -- --host` and open the printed network link on a device on the same network. Plain HTTP on a network address can limit the browser to WebGL 2.
-
-Run `npm test` to check the course, jumps, controls and timing. Add `?backend=webgl` to the game URL to test the fallback.
-
-## Controls
-
-| Action | Keyboard | Touch |
-| --- | --- | --- |
-| Steer | A / D or left / right | Drag left / right |
-| Accelerate | W or up | Push up |
-| Brake | S or down | Pull down |
-| Jump | Space | Jump button |
-| Pause | Esc or P | Pause button |
-| Skip the intro or a crash once Skip appears | Space | Skip button |
-
-The ball coasts on its own. Press Space or tap Jump at the arrows as the track curls up before a gap. Each press launches the ornament immediately. You can steer back over a rail in midair. Hold the brake during a jump to slow down on landing. Wait until you land to jump again.
-
-Steer onto a green ramp on the right to launch through a gold ring automatically and take a shortcut. Stay in the middle to follow the main track. Dodge or jump over moving gingerbread men. Glass panels start cracking on contact. Keep rolling at cruising speed or jump before the glass gives way beneath you. A fall keeps the time already spent racing and returns you to your last checkpoint. The crash sequence is untimed.
-
-The speaker button mutes the music and sound effects together. The game remembers your choice in the current browser.
-
-## Artwork
-
-The title screen uses [a generated background](public/title.png). Three.js renders the ride, lighting and camera sequences in real time. Fonts are Cormorant Garamond and Manrope from Fontsource.
+- The track crosses the tree through 13 tunnels, climbs rolling hills and turns upside down in four vertical loops. Fifteen narrow stretches leave room for just one ornament.
+- Nine gaps have curved takeoffs. Four green ramps launch you through hanging rings onto faster routes that rejoin the main track.
+- Eight glass bridges crack as you roll across them. Keep moving or jump before the glass gives way. Dodge wrapped presents and ten gingerbread men that move across the wider turns.
+- The opening shot zooms from the whole tree to the ornament. The chase camera follows you upside down through loops and, after a missed jump, pulls back to show the ornament shattering on impact.
+- A fall returns you to your last checkpoint. The clock keeps your racing time and pauses during the crash and recovery. The finish screen shows your time, personal best, shortcuts and falls.
+- Moonlight catches drifting dust, Christmas lights reflect in the ornament and snow falls outside the windows. An original score, *Through the Boughs*, pairs bells and celesta with strings.
+- Three.js renders the course with WebGPU or WebGL 2 and adjusts the resolution to target 60 FPS. The browser saves your best time and sound preference locally.
+- The [emblem](public/ornament-mark.jpg) appears in textured gold on both sides of the ornament and in the [title artwork](public/title.png). The interface uses Cormorant Garamond and Manrope from Fontsource.
 
 <details>
 <summary>Title artwork prompts · built-in image generator</summary>
@@ -56,3 +22,30 @@ The second pass used the [supplied ornament mark](public/ornament-mark.jpg) as i
 Use case: precise-object-edit. Image 1 is the 16:9 landscape game menu background to edit. Image 2 is the customer's exact graphic to apply. Make one small change ONLY to the red glass ornament on the right of image 1. Remove the gold snowflake completely. In its place, put the exact geometric symbol from image 2, tastefully centered on the front of the glossy red bauble, in fine sparkling champagne-gold metallic leaf directly on the curved glass. Size of the motif: about 36 percent of the ornament diameter in width, 42 percent in height. The white areas of image 2 are the gold foil and the black areas are transparent, letting the ruby red glass show through fully. Faithfully preserve the two distinct rounded geometric shapes and their relative positions: upper-left hexagonal ring with solid left face and open right face, lower-right hexagonal ring with solid top face and open lower faces, slightly separated by a red glass gap. Do not rotate, mirror or change the design. No black square. Preserve everything else from image 1 precisely, including the ball's size, position, reflections, the fine illuminated curving track, beautiful dark green shadows on the left, exact photographic composition and widescreen aspect ratio and full frame. No words, no added type, no UI.
 
 </details>
+
+## Getting Started
+1. Install Node.js 22.12 or newer and run `npm ci` in the project folder.
+2. Run `npm run dev` and open [TreeDrop on localhost](http://localhost:5174/).
+3. Select **Play** to start a run. To test the fallback renderer, open [TreeDrop with WebGL 2](http://localhost:5174/?backend=webgl).
+4. Run `npm test` to check course clearance, jump timing, shortcuts, glass bridges and checkpoint recovery.
+5. Run `npm run build` to create the production site in `dist/`.
+
+## Controls
+- **Steer** with `A` / `D`, the left and right arrow keys or the touch stick. You can steer back over a rail before landing.
+- **Accelerate** with `W`, the up arrow or a push up on the stick. Release to coast.
+- **Brake** with `S`, the down arrow or a pull down on the stick. Hold the brake in midair to slow down on landing.
+- **Jump** by pressing `Space` or tapping **Jump** at the arrows before a gap. The ornament launches on press. Wait for touchdown before jumping again. Jumps are disabled inside loops.
+- **Take a shortcut** by steering onto a green ramp on the right. It launches you automatically. Stay in the middle to follow the main track.
+- **Skip** the intro or a crash with `Space` or the **Skip** button once it appears.
+- **Pause** with `Esc`, `P` or the pause button. Choose **Resume**, **Restart run** or **Main menu**.
+- **Sound and display** controls let you mute music and effects together or toggle full screen where supported.
+
+## Deployment
+- **Local production preview** — Run `npm ci`, `npm run build` and `npm run preview`, then open the URL Vite prints. To test on a phone on the same network, use `npm run preview -- --host` and open the network URL.
+- **Publish to GitHub Pages** — Use a temporary copy of `main` for the build and a separate checkout of `gh-pages` for publishing.
+  1. In the temporary copy, create `public/env/` and `public/assets/`. From `public/`, move `title.png` and `ornament-mark.jpg` into `env/`, then move `ornament.svg` and `through-the-boughs.mp3` into `assets/`.
+  2. Update the favicon and title preload in `index.html` to `/assets/ornament.svg` and `/env/title.png`. Replace every `/title.png` in `src/style.css` with `/env/title.png`.
+  3. In `src/world.js`, pass `import.meta.env.BASE_URL + 'env/ornament-mark.jpg'` to `loadAsync()`. In `src/audio.js`, pass `import.meta.env.BASE_URL + 'assets/through-the-boughs.mp3'` to `new Audio()`. These two runtime paths need the base URL explicitly.
+  4. Run `npm ci` and `npm run build -- --base=./`. Replace `index.html`, `assets/` and `env/` at the root of the `gh-pages` checkout with their counterparts from `dist/`. Keep `.gitignore` and `.nojekyll` at the root.
+  5. Commit the updated bundle in the publishing checkout and run `git push origin gh-pages`. In **Settings → Pages**, select **Deploy from a branch**, `gh-pages` and `/ (root)`.
+- **Live demo** — [Play TreeDrop on GitHub Pages](https://ekimroyrp.github.io/261225_TreeDrop/)
