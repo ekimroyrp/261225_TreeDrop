@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { RADIUS, createCourse, at, shortcut } from '../src/course.js'
+import { RADIUS, createCourse, at, shortcut, obstacleX } from '../src/course.js'
 import { Race, STEP } from '../src/race.js'
+import { GlassPanels } from '../src/glass.js'
 
 const course = createCourse()
 
@@ -39,7 +40,7 @@ function fallAndRetry(race, skip) {
 function ride({ drive = 0, fps = 60, rings = false, offset = 0, retry = false }) {
   const jumps = [
     ...course.gaps.map((g) => g.d - 2.9 + offset),
-    ...course.obstacles.filter((o) => o.x === 0).map((o) => o.d - 4.6),
+    ...course.obstacles.filter((o) => o.gingerbread).map((o) => o.d - 4.6),
     ...(rings ? course.rings.map((r) => r.d - 5.3 + offset) : []),
   ].sort((a, b) => a - b)
   const events = []
@@ -150,7 +151,7 @@ test('braking, coasting and accelerating produce distinct speeds by the first ga
 })
 
 test('a present hit costs speed without ending the run', () => {
-  const obstacle = course.obstacles.find((o) => o.x === 0)
+  const obstacle = course.obstacles.find((o) => !o.gingerbread)
   let hits = 0
   const race = new Race(course, (event) => {
     if (event === 'hit') hits++
@@ -158,11 +159,85 @@ test('a present hit costs speed without ending the run', () => {
   race.place(obstacle.d - 8)
   race.skip()
   advance(race, () => race.d >= obstacle.d - 1.5)
+  race.x = obstacle.x
   const speed = race.speed
   advance(race, () => race.d >= obstacle.d + 0.5)
   assert.equal(hits, 1)
   assert.ok(race.speed < speed)
   assert.equal(race.phase, 'race')
+})
+
+test('cookie collisions follow the moving biscuit across the lane and clear on retry', () => {
+  const cookies = course.obstacles.filter((o) => o.gingerbread)
+  assert.ok(cookies.length > 1)
+  for (const o of cookies) {
+    const race = new Race(course)
+    race.start(true)
+    advance(race, () => race.phase === 'race')
+    // Approach at a time when the center lane is free.
+    while (Math.abs(obstacleX(o, race.elapsed + STEP)) < 2) race.elapsed += STEP
+    race.d = o.d - 0.44
+    race.step(STEP)
+    assert.equal(race.hit, 0)
+    race.d = o.d - 0.44
+    race.x = obstacleX(o, race.elapsed + STEP)
+    assert.ok(Math.abs(race.x) + 0.8 < course.sample(o.d).width / 2)
+    race.step(STEP)
+    assert.equal(race.hitObstacle, o)
+    assert.ok(race.hit > 0)
+    race.respawn()
+    assert.equal(race.hitObstacle, null)
+  }
+})
+
+test('glass responds once to rolling contact, skips airborne panels and resets on retry', () => {
+  for (const fps of [12, 30, 60]) {
+    let count = 0
+    const deck = new GlassPanels(course.glass, () => count++)
+    const race = new Race(course)
+    race.start(true)
+    advance(race, () => race.phase === 'race')
+    for (const span of course.glass) {
+      for (const other of [...course.gaps, ...course.rings, ...course.loopRanges]) {
+        assert.ok(span.end < (other.d ?? other.start) || span.d > other.end)
+      }
+      assert.ok(!course.checkpoints.some((d) => d >= span.d && d <= span.end))
+      race.d = span.d - 0.1
+      while (race.d < span.end + 1.5) {
+        deck.update(race)
+        race.d += 13 / fps
+        race.elapsed += 1 / fps
+      }
+    }
+    assert.equal(count, deck.panels.length)
+    assert.ok(deck.panels.every((p) => p.impact && p.impact.d >= p.d && p.impact.d <= p.end))
+    race.respawn()
+    deck.update(race)
+    assert.ok(deck.panels.every((p) => !p.impact))
+    advance(race, () => race.phase === 'race')
+    race.d = deck.panels[0].d - 0.1
+    deck.update(race)
+    race.jump()
+    race.d = deck.panels[1].d
+    deck.update(race)
+    race.air = false
+    race.d = deck.panels[2].d + 0.1
+    deck.update(race)
+    assert.deepEqual(deck.panels.slice(0, 3).map((p) => !!p.impact), [false, false, true])
+  }
+})
+
+test('each tunnel crosses into the canopy and leaves room for the trunk', () => {
+  for (const { d, end } of course.tunnels) {
+    let deepest = 0
+    for (let s = d; s <= end; s += 0.25) {
+      const { p, width } = course.sample(s)
+      const r = Math.hypot(p.x, p.z)
+      deepest = Math.max(deepest, (108 - p.y) * 0.415 - r)
+      assert.ok(r > 2.1 + width / 2)
+    }
+    assert.ok(deepest > 2)
+  }
 })
 
 test('missing a ring above solid track leaves the main route playable', () => {
