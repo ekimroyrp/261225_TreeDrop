@@ -246,10 +246,10 @@ function addMesh(parent, geometry, material) {
   return mesh
 }
 
-// The intro and finish dollies can be outside two walls at once. Continue
-// the visible surfaces beyond each corner to fill the edges on wide screens.
+// Extend the room on the dolly side only. Each of the three X strips has
+// six indices. The near extension disappears with its window wall in view.
 function backdrop(parent, map, horizontal, glossy = false) {
-  const w = 3 * 210,
+  const w = 6 * half,
     h = horizontal ? w : height
   map.wrapS = THREE.MirroredRepeatWrapping
   map.repeat.x = 3
@@ -262,7 +262,14 @@ function backdrop(parent, map, horizontal, glossy = false) {
   const surface = glossy
     ? new THREE.MeshStandardMaterial({ map, roughness: 0.52 })
     : new THREE.MeshBasicMaterial({ map, fog: false })
-  return addMesh(parent, new THREE.PlaneGeometry(w, h), surface)
+  const geometry = new THREE.PlaneGeometry(w, h, 3, 1)
+  const surfaceMesh = addMesh(parent, geometry, surface)
+  const facing = Math.cos(parent.rotation.y)
+  surfaceMesh.onBeforeRender = (renderer, scene, camera) => {
+    const x = camera.position.x * facing
+    geometry.setDrawRange(x <= 4 - half ? 0 : 6, Math.abs(x) >= half - 4 ? 12 : 6)
+  }
+  return surfaceMesh
 }
 
 function blockBatch(parent, blocks, material, geometry = new THREE.BoxGeometry()) {
@@ -286,9 +293,11 @@ function presents(parent, random) {
   const boxes = [],
     bows = [],
     parcels = []
-  for (let i = 0; i < 16; i++) {
-    const angle = (i * tau) / 16 + 0.17
-    const r = i % 2 ? 23 : 18.6
+  // The final crossing dips through the skirt. Tuck one parcel inside its
+  // entrance and spread the two flanking its exit toward the outer border.
+  const radii = [29, 23, 18.6, 23, 18.6, 12, 18.6, 23, 18.6, 23, 18.6, 23, 18.6, 23, 18.6, 32]
+  for (const [i, r] of radii.entries()) {
+    const angle = (i * tau) / radii.length + 0.17
     const x = r * Math.cos(angle),
       z = r * Math.sin(angle)
     const size = 4.8 + random() * 3.1
@@ -319,9 +328,29 @@ function presents(parent, random) {
     }
   }
   const material = new THREE.MeshStandardMaterial({ roughness: 0.47, metalness: 0.28 })
-  blockBatch(parent, boxes, material)
-  blockBatch(parent, bows, material, new THREE.TorusGeometry(1, 0.27, 6, 14))
-  return parcels
+  const gifts = new THREE.Group()
+  gifts.name = 'Floor presents'
+  parent.add(gifts)
+  const batches = [
+    blockBatch(gifts, boxes, material),
+    blockBatch(gifts, bows, material, new THREE.TorusGeometry(1, 0.27, 6, 14)),
+  ]
+  const layout = batches.map((mesh) => mesh.instanceMatrix.array.slice())
+  // A fall can end inside a gift. Move the entire parcel out of the
+  // impact shot, including its ribbon and bow, then restore it on retry.
+  const hidden = new THREE.Matrix4().makeTranslation(0, -20, 0)
+  function frameImpact(point) {
+    batches.forEach((mesh, batch) => {
+      mesh.instanceMatrix.array.set(layout[batch])
+      const parts = mesh.count / parcels.length
+      if (point) parcels.forEach(({ x, z, size }, i) => {
+        if (Math.hypot(x - point.x, z - point.z) > size * 0.66 + 5.5) return
+        for (let j = 0; j < parts; j++) mesh.setMatrixAt(i * parts + j, hidden)
+      })
+      mesh.instanceMatrix.needsUpdate = true
+    })
+  }
+  return { parcels, frameImpact }
 }
 
 function buildWall(root, angle, map, material, type) {
@@ -331,12 +360,13 @@ function buildWall(root, angle, map, material, type) {
   root.add(wall)
   const walnut = 0x4a2a1d,
     gold = 0xb18449
+  const width = type === 'window' ? 630 : 2 * half
   const blocks = [
-    [0, 1.1, 0.65, 630, 2.2, 1.3, walnut],
-    [0, 128, 0.9, 630, 2.7, 1.8, walnut],
-    [0, 127.4, 1.85, 630, 0.33, 0.18, gold],
-    [0, 132, 1.5, 630, 5.4, 3, walnut],
-    [0, 130.6, 3, 630, 0.6, 0.3, gold],
+    [0, 1.1, 0.65, width, 2.2, 1.3, walnut],
+    [0, 128, 0.9, width, 2.7, 1.8, walnut],
+    [0, 127.4, 1.85, width, 0.33, 0.18, gold],
+    [0, 132, 1.5, width, 5.4, 3, walnut],
+    [0, 130.6, 3, width, 0.6, 0.3, gold],
   ]
   if (type === 'window') {
     openWindow(wall, map)
@@ -393,7 +423,7 @@ export function createRoom(scene, mark) {
   const flicker = createHearth(walls[0], hearth, mark)
   const weather = winter([walls[1], walls[3]])
   createFurniture(root)
-  const parcels = presents(root, random)
+  const { parcels, frameImpact } = presents(root, random)
   const floor = texture(floorPixels, floorPixels, (ctx, w, h) => {
     ctx.setTransform(w / 210, 0, 0, h / 210, w / 2, h / 2)
     hardwood(ctx, random, parcels)
@@ -413,10 +443,13 @@ export function createRoom(scene, mark) {
   ceiling.rotation.x = Math.PI / 2
   ceiling.position.y = height
   return {
+    frameImpact,
     update(camera, time, quality) {
-      // The opening camera crosses the near wall. Cull all its trims together.
+      // The dolly enters through the library. Keep that wall hidden until
+      // the camera clears the front of the bookcases (11.5 units deep).
       for (const wall of walls) {
-        wall.visible = wall.position.dot(camera.position) < half * (half - 4)
+        const clearance = wall === walls[2] ? 12 : 4
+        wall.visible = wall.position.dot(camera.position) < half * (half - clearance)
       }
       if (walls[0].visible) flicker(time)
       weather(camera, time, quality)
