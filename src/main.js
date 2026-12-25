@@ -1,6 +1,6 @@
 import { GameAudio } from './audio.js'
 import { createCourse, clamp } from './course.js'
-import { Race, STEP } from './race.js'
+import { GLASS_SPEED, Race, STEP } from './race.js'
 
 const $ = (id) => document.getElementById(id)
 const audio = new GameAudio()
@@ -166,7 +166,7 @@ $('skip').onclick = () => race?.skip()
 function updateHUD() {
   const { phase, d, age } = race
   $('pause').hidden = phase === 'won'
-  $('skip').hidden = !['intro', 'fall', 'break'].includes(phase)
+  $('skip').hidden = !race.canSkip
   $('hud').hidden = !['drop', 'race', 'return', 'finish'].includes(phase)
   if (phase === 'won' && age > 2.7 && !$('result').open) {
     audio.setMusic(false)
@@ -180,16 +180,23 @@ function updateHUD() {
   $('progress').firstElementChild.style.width = progress + '%'
   $('progress').setAttribute('aria-valuenow', Math.round(progress))
   const gap = course.gaps.find((g) => g.d > d - 0.42 && g.d < d + 17)
-  const ring = course.rings.find((r) => r.d > d && r.d < d + 21)
+  const ramp = course.ramps.find((r) => r.end > d && r.d < d + 13)
   let hint = '',
     hot = false
   if (!race.air) {
-    if (gap) {
+    if (
+      !race.branch &&
+      race.speed < GLASS_SPEED + 0.7 &&
+      (!gap || gap.d > d + 6) &&
+      course.glass.some((span) => d >= span.d - 8 && d < span.end)
+    ) {
+      hint = 'Speed up on glass'
+      hot = true
+    } else if (gap) {
       hot = gap.d - d < clamp(race.speed - (gap.end - gap.d) - 0.45, 0.72, 5.15)
       hint = hot ? 'Jump now' : 'Gap ahead'
-    } else if (ring) {
-      hot = ring.d - d < 7.6 && ring.d - d > 2.3
-      hint = hot ? 'Jump for shortcut' : 'Ring shortcut  ↗'
+    } else if (ramp) {
+      hint = 'Shortcut ramp  ↗'
     } else if (d < 14 && phase === 'race') {
       hint = matchMedia('(any-pointer: coarse)').matches
         ? 'Push up to accelerate'
@@ -299,7 +306,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') {
     e.preventDefault()
     if (e.repeat) return
-    if (!$('skip').hidden) race.skip()
+    if (race.canSkip) race.skip()
     else race.jump()
   }
   if (e.code.startsWith('Arrow')) e.preventDefault()
@@ -324,7 +331,7 @@ window.addEventListener('pagehide', (e) => {
 
 const ready = import('./world.js')
   .then(async ({ createWorld }) => {
-    world = await createWorld($('world'), course, () => audio.play('crack'))
+    world = await createWorld($('world'), course)
     race = new Race(course, raceEvent)
     world.render(race, 0)
     return true
