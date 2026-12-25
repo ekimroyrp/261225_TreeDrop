@@ -4,6 +4,7 @@ export class GameAudio {
   constructor() {
     this.enabled = false
     this.context = null
+    this.racing = false
   }
 
   sync(enabled) {
@@ -23,7 +24,25 @@ export class GameAudio {
     if (enabled && ctx.state !== 'running') ctx.resume().catch(() => {})
     this.master.gain.setTargetAtTime(enabled ? 0.65 : 0, ctx.currentTime, 0.008)
     if (!enabled) this.update(null)
+    this.setMusic(this.racing)
     return enabled
+  }
+
+  // Streaming keeps the full stereo recording out of phone memory.
+  setMusic(racing) {
+    this.racing = racing
+    if (!racing || !this.enabled) {
+      this.music?.pause()
+      return
+    }
+    if (!this.music) {
+      this.music = new Audio('/through-the-boughs.mp3')
+      this.music.loop = true
+      const gain = this.context.createGain()
+      gain.gain.value = 0.34
+      this.context.createMediaElementSource(this.music).connect(gain).connect(this.master)
+    }
+    if (this.music.paused) this.music.play().catch(() => {})
   }
 
   setup() {
@@ -118,6 +137,13 @@ export class GameAudio {
         this.burst(now, 180, 58, 0.25, 0.29)
         this.burst(now, 1340, 260, 0.24, 0.43, true)
         break
+      case 'crack': {
+        const pitch = 1 + Math.random() * 0.3
+        this.burst(now, 4800, 960, 0.079, 0.19, true)
+        this.burst(now, 1810 * pitch, 1760 * pitch, 0.085, 0.048)
+        this.burst(now + 0.032, 3300 * pitch, 3100 * pitch, 0.13, 0.022)
+        break
+      }
       case 'break':
         this.burst(now, 320, 73, 0.19, 0.29)
         this.burst(now, 5800, 2100, 0.32, 0.64, true)
@@ -145,6 +171,8 @@ export class GameAudio {
 
   dispose() {
     this.enabled = false
+    this.music?.pause()
+    this.music = null
     this.active = false
     this.roll?.source.stop()
     this.wind?.source.stop()
