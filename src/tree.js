@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu'
-import { shortcut } from './course.js'
+import { canopyRadius as radius, shortcut } from './course.js'
+import { createTrunk } from './trunk.js'
 
 const V = THREE.Vector3
 const tau = 2 * Math.PI
 const up = new V(0, 1, 0)
 const radial = (r, a, y) => new V(Math.sin(a) * r, y, Math.cos(a) * r)
-const radius = (y) => Math.max(0.2, (108 - y) * 0.415)
 const angle = (v) => Math.atan2(v.x, v.z)
 
 function canvasMap(w, h, draw) {
@@ -119,42 +119,8 @@ function goldLeaf() {
   })
 }
 
-// At a given angle and height, store the inner edge of the protected ride corridor.
-// A separate sweep for the camera also clears its path on the inside of tight bends.
-function clearance(course) {
-  const slices = 512
-  const levels = 232
-  const limits = new Float32Array(slices * levels).fill(Infinity)
-  const key = (h, i) => h * slices + (i & (slices - 1))
-  function cut(p, size) {
-    const r = Math.hypot(p.x, p.z)
-    const axis = (angle(p) * slices) / tau
-    const spread = (Math.asin(Math.min(1, size / r)) * slices) / tau
-    for (let i = Math.floor(axis - spread); i <= axis + spread; i++) {
-      const a = ((i - axis) * tau) / slices
-      const width = size ** 2 - (r * Math.sin(a)) ** 2
-      const middle = r * Math.cos(a)
-      for (let h = Math.floor((p.y - size) * 2); h < (p.y + size) * 2; h++) {
-        const d = width - (h * 0.5 - p.y) ** 2
-        if (d > 0) {
-          const k = key(h, i)
-          limits[k] = Math.min(limits[k], middle - Math.sqrt(d))
-        }
-      }
-    }
-  }
-  for (let s = -4; s <= course.length + 7; s += 0.8) {
-    const { p, up, forward, width } = course.sample(s)
-    cut(p.clone().addScaledVector(up, 0.7), width * 0.5 + 0.72)
-    cut(p.clone().addScaledVector(forward, -4.2).addScaledVector(up, 2.25), 3.6)
-  }
-  const end = course.sample(course.length)
-  cut(end.p.addScaledVector(end.forward, 5.5).setY(0.66), 5.1)
-  return (y, a) => limits[key(Math.round(y * 2), Math.round((a * slices) / tau))] ?? Infinity
-}
-
-// A radial limit alone can't represent two sides of an interior passage.
-// Voxelize the free space for the rider and chase camera once at load time.
+// Carve only the space the ride occupies. Branches can keep growing outside
+// the track, even when several parts of the course share an angle and height.
 function rideCorridor(course) {
   const stride = 160
   const volume = new Uint8Array(stride ** 3)
@@ -172,8 +138,8 @@ function rideCorridor(course) {
     const cam = p.clone().addScaledVector(forward, -3.76).addScaledVector(up, 2.7)
     for (const side of [-1, 0, 1]) {
       const x = side * Math.max(0, width / 2 - 1.05)
-      protect(p.clone().addScaledVector(up, 0.95).addScaledVector(right, x), 2.3)
-      protect(p.clone().addScaledVector(up, 2.05).addScaledVector(right, side * width / 2), 1.64)
+      protect(p.clone().addScaledVector(up, 0.7).addScaledVector(right, x), 2.58)
+      protect(p.clone().addScaledVector(up, 2.05).addScaledVector(right, side * width / 2), 1.85)
       protect(cam.clone().addScaledVector(right, x * 0.83), 2.05)
     }
   }
@@ -181,6 +147,8 @@ function rideCorridor(course) {
   for (const ring of course.rings) {
     for (let s = ring.d; s < ring.end; s += 0.8) sweep(shortcut(course, ring, s))
   }
+  const end = course.sample(course.length)
+  protect(end.p.addScaledVector(end.forward, 5.5).setY(0.66), 5.1)
   return (p, radius = 0) => {
     if (!radius) return volume[index(cell(p.x), cell(p.y), cell(p.z))]
     for (let z = cell(p.z - radius); z <= cell(p.z + radius); z++)
@@ -252,52 +220,61 @@ function segment(from, to, r) {
   }
 }
 
-// Grow branches around the ride from both sides. Keep the vault vertical
-// as the ribbon banks so the camera can follow jumps underneath the crown.
+// Interior needles get denser under the crown. Leave space between the
+// lowest branches and the trunk so a crossing opens up around its center.
 function canopy(course, random, boughs, stringLight, ornaments) {
   course.tunnels.forEach(({ d, end }, index) => {
-    let radius = 4.65
-    for (let s = d - 6; s <= end + 6; s++) radius = Math.max(radius, course.sample(s).width / 2 + 2.05)
     function section(s) {
-      const { p, forward } = course.sample(s)
+      const { p, forward, width } = course.sample(s)
       const side = forward.clone().cross(up).normalize()
+      const reach = Math.max(4.4, width / 2 + 2) + 0.55 * Math.sin(s * 0.39)
+      const height = 5.5 + 0.79 * Math.cos(s * 0.27)
       const point = (a, offset = 0) =>
-        p.clone().addScaledVector(side, (radius + offset) * Math.sin(a))
-          .addScaledVector(up, 1.15 + (5.25 + offset) * Math.cos(a))
+        p.clone().addScaledVector(side, (reach + offset) * Math.sin(a))
+          .addScaledVector(up, 1.15 + (height + offset) * Math.cos(a))
       return { point, side, forward }
     }
-    for (let s = d; s <= end; s += 1.12) {
+    for (let s = d; s <= end; s += 1.34) {
       const { point, side, forward } = section(s)
-      for (let j = -8; j <= 8; j++) {
-        const a = (j + random() - 0.5) * 0.285
+      for (let j = -7; j <= 7; j++) {
+        const a = (j + random() - 0.5) * 0.34
+        const tip = point(a, random() * 0.9 - 0.52).addScaledVector(forward, -random())
+        const r = Math.hypot(tip.x, tip.z)
+        if (r > radius(tip.y) + 0.3 || tip.y < 4 || r < Math.min(6, radius(tip.y) * 0.39)) continue
         const bend = (0.24 + random() * 0.55) * (random() < 0.5 ? -1 : 1)
         const start = point(a + bend, 1.7 + random() * 1.8).addScaledVector(forward, 1 + 2 * random())
-        const tip = point(a, random() * 0.9 - 0.52).addScaledVector(forward, -random())
+        const scale = Math.min(1, radius(start.y) / Math.hypot(start.x, start.z))
+        start.x *= scale
+        start.z *= scale
         const axis = tip.clone().sub(start).normalize()
         const normal = side.clone().multiplyScalar(Math.sin(a)).addScaledVector(up, Math.cos(a))
         boughs.push({
           start, tip, axis,
           across: normal.cross(axis).normalize(),
-          width: 1.9 + random() * 1.25,
+          width: 2 + random() * 1.5,
           shade: 0.62 + 0.69 * random(),
         })
       }
     }
 
-    // Thread strings between the sprays, with pairs of hanging baubles.
-    const rows = Math.ceil((end - d) / 7.8)
-    for (let row = 0; row <= rows; row++) {
-      const { point, forward } = section(d + ((end - d) * row) / rows)
+    // Drape lights diagonally from branch to branch. Stagger the crossings
+    // and hang baubles at different heights along the sides.
+    for (let s = d + 1.5; s < end; s += 8 + random() * 6) {
+      const sweep = (random() - 0.5) * 12
       let previous
-      for (let j = -10; j <= 10; j++) {
-        const a = j * 0.18
-        const anchor = point(a, -0.44 + 0.23 * Math.cos(6 * a + index + row))
-        anchor.addScaledVector(forward, Math.sin(a * 2 + row) * 0.8)
-        stringLight(previous, anchor, j + row + index)
+      for (let j = -8; j <= 8; j++) {
+        const { point } = section(s + sweep * j / 8)
+        const a = j * 0.208
+        const anchor = point(a, -0.43 + 0.32 * Math.cos(6 * a + s))
+        if (Math.hypot(anchor.x, anchor.z) > radius(anchor.y) + 0.55) {
+          previous = null
+          continue
+        }
+        stringLight(previous, anchor, j + 8 + index)
         previous = anchor
-        if (Math.abs(j) === 4 && row % 2 === 0) {
-          const r = 0.32 + random() * 0.19
-          ornaments.push({ tip: anchor, r, center: anchor.clone().addScaledVector(up, -r - 0.58) })
+        if (Math.abs(j) === 5 && random() < 0.65) {
+          const r = 0.37 + random() * 0.34
+          ornaments.push({ tip: anchor, r, center: anchor.clone().addScaledVector(up, -r - 0.48 - random()) })
         }
       }
     }
@@ -373,16 +350,17 @@ export function createTree(scene, course) {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
     return seed / 4294967296
   }
-  const limit = clearance(course)
   const blocked = rideCorridor(course)
+  const probe = new V()
+  function crossesRide(a, b, padding = 0.16) {
+    const count = Math.ceil(a.distanceTo(b) / 0.45)
+    for (let i = 0; i <= count; i++)
+      if (blocked(probe.lerpVectors(a, b, i / count), padding)) return true
+    return false
+  }
   const glow = glowMap()
   star(root, glow)
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.21, 2.1, 106, 16),
-    new THREE.MeshStandardMaterial({ color: 0x482619, roughness: 0.97 })
-  )
-  trunk.position.y = 53
-  root.add(trunk)
+  root.add(createTrunk(blocked))
 
   const sockets = [],
     lamps = [],
@@ -392,7 +370,8 @@ export function createTree(scene, course) {
   const glowColors = [0xffa135, 0xffcd79, 0xff4627, 0x30d7bd, 0x76abff]
   const lightColors = [0xffe6a5, 0xfff6da, 0xff5242, 0x61ffdd, 0x86cfff]
   function stringLight(previous, anchor, index) {
-    if (previous) wires.push(segment(previous, anchor, 0.025))
+    if (blocked(anchor, 0.35)) return
+    if (previous && !crossesRide(previous, anchor)) wires.push(segment(previous, anchor, 0.025))
     const delta = new V((random() - 0.5) * 0.17, -0.19, (random() - 0.5) * 0.16)
     const p = anchor.clone().add(delta)
     const size = 0.084 + random() * 0.031
@@ -408,8 +387,7 @@ export function createTree(scene, course) {
     bulbs.push(p)
   }
 
-  // Strings encircle the tree in loose scallops. Pull a string in where it
-  // passes a loop instead of letting its cable cut through the racing line.
+  // Let the outer strings carry on over the top of the buried track.
   for (let row = 0; row < 22; row++) {
     const y = 105.6 - row * 4.45
     const r = radius(y)
@@ -421,12 +399,20 @@ export function createTree(scene, course) {
       const sag = Math.cos(a * scallops) * Math.min(1.2, r * 0.24)
       const h = y + sag + Math.sin(a * 3) * 0.45
       const target = r + 0.95 + Math.sin(a * 7 + row) * 0.52 - 0.45 * sag
-      const anchor = radial(Math.min(target, limit(h, a) - 0.65), a, h)
+      const anchor = radial(target, a, h)
       stringLight(previous, anchor, i + row)
       first ??= anchor
       previous = anchor
     }
-    wires.push(segment(first, previous, 0.025))
+    if (!crossesRide(first, previous)) wires.push(segment(first, previous, 0.025))
+  }
+
+  let last
+  for (let i = 0; i < 276; i++) {
+    const y = 6 + 0.31 * i
+    const anchor = radial(2.28 - 0.017 * y, i * 0.54, y)
+    stringLight(last, anchor, i)
+    last = anchor
   }
 
   const arches = [],
@@ -434,7 +420,7 @@ export function createTree(scene, course) {
     hooks = []
   for (const d of course.checkpoints) {
     const p = course.sample(d).p.addScaledVector(up, 8.7)
-    if (limit(p.y, angle(p)) >= Math.hypot(p.x, p.z)) {
+    if (!blocked(p, 0.5)) {
       arches.push(p)
       continue
     }
@@ -474,8 +460,9 @@ export function createTree(scene, course) {
       const da = ((t - 0.5) * 11) / r
       const h = p.y + 6.35 + 4 * (t - 0.5) ** 2
       const reach = r + 5.2 - t * 10
-      if (limit(h, a + da) < reach + 0.85) break
-      points.push(radial(reach, a + da, h))
+      const point = radial(reach, a + da, h)
+      if (blocked(point, 0.85)) break
+      points.push(point)
     }
     if (points.length < 10) continue
     points.forEach((point, i) => stringLight(points[i - 1], point, i))
@@ -535,7 +522,8 @@ export function createTree(scene, course) {
   const pine = new THREE.MeshBasicMaterial({
     map: pineSpray(random),
     vertexColors: true,
-    alphaTest: 0.36,
+    alphaTest: 0.2,
+    alphaToCoverage: true,
     side: THREE.DoubleSide,
   })
   const anchors = []
@@ -545,7 +533,7 @@ export function createTree(scene, course) {
     for (let n = 0; n < count; n++) {
       const a = offset + ((n + 0.4 * random()) * tau) / count
       const h = y + Math.sin(a * 4 + y) * 0.58 + random() * 1.5
-      const r = Math.min(radius(h) + random() * 2.7 - 0.82, limit(h, a) - 0.25)
+      const r = radius(h) + random() * 2.7 - 0.82
       const length = Math.min(4.9 + random() * 3.6, r)
       const tip = radial(r, a, h)
       const start = radial(r - length, a, h + length * (0.29 + random() * 0.33))
@@ -592,16 +580,9 @@ export function createTree(scene, course) {
         for (let k = -1; k <= 1; k++) {
           p.lerpVectors(start, tip, t).addScaledVector(offset, k * (cross ? 0.57 : 1))
           p.y -= 0.75 * Math.sin(t * Math.PI) + 0.38 * k * k
-          const r = Math.hypot(p.x, p.z)
-          const cap = across ? Infinity : limit(p.y, angle(p))
-          // Cut away whole patches that enter the ride. Pulling distant
-          // vertices to the inner wall would stretch leaves across a bend.
           const corner = j * 3 + k + 1
-          if (r > cap) {
-            p.x *= cap / r
-            p.z *= cap / r
-          }
-          clear[corner] = r < cap + 1.25 && !blocked(p)
+          // Allow for the sloping faces between neighboring spray vertices.
+          clear[corner] = !blocked(p, 0.24)
           const occlusion = (0.16 + t * 0.63) * shade
           let red = occlusion,
             green = occlusion,
@@ -644,7 +625,7 @@ export function createTree(scene, course) {
     caps = []
   const palette = [0xbc0621, 0xe6142b, 0xffbb47, 0xf5c974, 0xdce6f0, 0x137583]
   for (const { tip, r, center } of tunnelOrnaments) {
-    if (blocked(center, r)) continue
+    if (blocked(center, r) || crossesRide(tip, center)) continue
     const scale = new V(r, r, r)
     const color = new THREE.Color(palette[ornaments.length % palette.length])
     ornaments.push({ p: center, scale, color })
@@ -659,9 +640,7 @@ export function createTree(scene, course) {
     const stretch = !pendant && random() < 0.2 ? 1.36 : 1
     const center = tip.clone()
     center.y -= pendant ? 3.34 : r * stretch + 0.38 + random() * 0.76
-    if (center.y < 2 || (!pendant && limit(center.y, angle(center)) < Math.hypot(center.x, center.z) + r))
-      continue
-    if (blocked(center, r * stretch)) continue
+    if (center.y < 2 || blocked(center, r * stretch) || crossesRide(tip, center)) continue
     if (bulbs.some((p) => p.distanceToSquared(center) < (r * stretch + 0.18) ** 2)) continue
     if (wires.some((w) => w.p.distanceToSquared(center) < (r * stretch + 0.1) ** 2)) continue
     if (ornaments.some((o) => o.p.distanceToSquared(center) < (o.scale.y + r * stretch + 0.52) ** 2)) continue
@@ -689,7 +668,8 @@ export function createTree(scene, course) {
   details.push(detailBatch(baubles, 32, new THREE.SphereGeometry(1, 10, 7)))
   const leaf = brass.clone()
   leaf.map = goldLeaf()
-  leaf.alphaTest = 0.34
+  leaf.alphaTest = 0.2
+  leaf.alphaToCoverage = true
   details.push(
     detailBatch(
       instances(
