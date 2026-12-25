@@ -5,6 +5,8 @@ import { createBauble, createEnvironment } from './bauble.js'
 import { createRoom } from './room.js'
 import { createTree } from './tree.js'
 import { createTrack } from './track.js'
+import { createGingerbread } from './gingerbread.js'
+import { moonlight } from './winter.js'
 
 const V = T.Vector3,
   Y = new V(0, 1, 0)
@@ -33,8 +35,8 @@ function softShadow() {
   )
 }
 
-export async function createWorld(canvas, course) {
-  const mark = new T.ImageLoader().loadAsync('/ornament-mark.jpg')
+export async function createWorld(canvas, course, onCrack) {
+  const loadingMark = new T.ImageLoader().loadAsync('/ornament-mark.jpg')
   const forceWebGL = new URLSearchParams(location.search).get('backend') === 'webgl'
   const makeRenderer = (forceWebGL) =>
     new T.WebGPURenderer({ canvas, antialias: true, alpha: false, forceWebGL })
@@ -56,14 +58,17 @@ export async function createWorld(canvas, course) {
   scene.fog = new T.FogExp2(0x271c1a, 0.0026)
   scene.environment = createEnvironment()
   scene.environmentIntensity = 0.85
-  const ambient = new T.HemisphereLight(0xfff4ec, 0xc89a78, 1.2)
-  const sun = new T.DirectionalLight(0xffebcd, 1.6)
-  sun.position.set(23, 62, 15)
-  scene.add(ambient, sun)
+  const ambient = new T.HemisphereLight(0xe3ebff, 0xcf9271, 1)
+  const warm = new T.DirectionalLight(0xffdfaf, 1.2)
+  warm.position.set(23, 62, -15)
+  const moon = moonlight()
+  scene.add(ambient, warm, moon, moon.target)
   const tree = createTree(scene, course)
-  const room = createRoom(scene)
-  const track = createTrack(scene, course)
-  const bauble = createBauble(scene, await mark)
+  const mark = await loadingMark
+  const room = createRoom(scene, mark)
+  const track = createTrack(scene, course, onCrack)
+  const cookies = createGingerbread(scene, course)
+  const bauble = createBauble(scene, mark)
   const { ball } = bauble
   const shadow = softShadow()
   const contact = softShadow()
@@ -106,7 +111,15 @@ export async function createWorld(canvas, course) {
     if (q !== quality) resize()
   }
 
-  function lights(p, f, t) {
+  function lights(p, f, t, distance) {
+    let shade = 0
+    for (const { d, end } of course.tunnels) {
+      if (distance < d - 4 || distance > end + 4) continue
+      shade = smoothstep(Math.min(distance - d, end - distance), -4, 5)
+    }
+    warm.intensity = 1.2 - 0.88 * shade
+    ambient.intensity = 1 - 0.45 * shade
+    moon.intensity = (3.8 + 0.16 * Math.sin(t * 0.35)) * (1 - shade)
     nearest.length = 0
     for (const b of bulbs) {
       const d = b.distanceToSquared(p)
@@ -251,18 +264,20 @@ export async function createWorld(canvas, course) {
     camera.lookAt(look)
     camera.fov = fov
     camera.updateProjectionMatrix()
-    lights(p, f, time)
+    lights(p, f, time, d)
     tree.update(camera, time, quality)
     room.update(camera, time, quality)
-    track.update(camera)
+    track.update(camera, race)
+    cookies.update(race)
     renderer.render(scene, camera)
   }
 
   function dispose() {
     tree.dispose()
     room.dispose()
+    cookies.dispose()
     bauble.dispose()
-    const resources = new Set([scene.environment])
+    const resources = new Set([scene.environment, moon.map])
     scene.traverse((o) => {
       if (o.isInstancedMesh) o.dispose()
       if (o.geometry) resources.add(o.geometry)
