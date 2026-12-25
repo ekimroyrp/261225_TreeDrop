@@ -1,12 +1,13 @@
 import * as T from 'three/webgpu'
-import { at, RADIUS, clamp, lerp, smoothstep, shortcut } from './course.js'
+import { at, RADIUS, clamp, lerp, rampHeight, rampPitch, smoothstep, shortcut } from './course.js'
 import { INTRO, DROP_HEIGHT, JUMP_HEIGHT } from './race.js'
 import { createBauble, createEnvironment } from './bauble.js'
 import { createRoom } from './room.js'
 import { createTree } from './tree.js'
 import { createTrack } from './track.js'
 import { createGingerbread } from './gingerbread.js'
-import { moonlight } from './winter.js'
+import { moonlight } from './moonbeams.js'
+import { createAtmosphere } from './atmosphere.js'
 
 const V = T.Vector3,
   Y = new V(0, 1, 0)
@@ -35,11 +36,12 @@ function softShadow() {
   )
 }
 
-export async function createWorld(canvas, course, onCrack) {
+export async function createWorld(canvas, course) {
   const loadingMark = new T.ImageLoader().loadAsync('/ornament-mark.jpg')
   const forceWebGL = new URLSearchParams(location.search).get('backend') === 'webgl'
-  const makeRenderer = (forceWebGL) =>
-    new T.WebGPURenderer({ canvas, antialias: true, alpha: false, forceWebGL })
+  // The lens pipeline multisamples the scene. The final full-screen quad
+  // doesn't need a second multisampled color and depth buffer.
+  const makeRenderer = (forceWebGL) => new T.WebGPURenderer({ canvas, alpha: false, forceWebGL })
   let renderer = makeRenderer(forceWebGL)
   try {
     await renderer.init()
@@ -53,21 +55,27 @@ export async function createWorld(canvas, course, onCrack) {
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 0.94
   const scene = new T.Scene()
-  const camera = new T.PerspectiveCamera(52, 1, 0.042, 570)
+  const camera = new T.PerspectiveCamera(52, 1, 0.2, 570)
   scene.background = new T.Color(0x14292c)
-  scene.fog = new T.FogExp2(0x271c1a, 0.0026)
   scene.environment = createEnvironment()
   scene.environmentIntensity = 0.85
+  const atmosphere = createAtmosphere(renderer, scene, camera)
   const ambient = new T.HemisphereLight(0xe3ebff, 0xcf9271, 1)
   const warm = new T.DirectionalLight(0xffdfaf, 1.2)
   warm.position.set(23, 62, -15)
-  const moon = moonlight()
-  scene.add(ambient, warm, moon, moon.target)
-  const tree = createTree(scene, course)
+  const moon = moonlight(scene)
+  scene.add(ambient, warm)
+  // During a fall, cut away foreground scenery instead of changing the
+  // ornament's trajectory to keep it visible outside the tree.
+  const cutaway = new T.Plane(Y.clone(), 1000)
+  const scenery = new T.ClippingGroup()
+  scenery.clippingPlanes = [cutaway]
+  scene.add(scenery)
+  const tree = createTree(scenery, course)
   const mark = await loadingMark
   const room = createRoom(scene, mark)
-  const track = createTrack(scene, course, onCrack)
-  const cookies = createGingerbread(scene, course)
+  const track = createTrack(scenery, course)
+  const cookies = createGingerbread(scenery, course)
   const bauble = createBauble(scene, mark)
   const { ball } = bauble
   const shadow = softShadow()
@@ -86,13 +94,17 @@ export async function createWorld(canvas, course, onCrack) {
   const basis = new T.Quaternion()
   const fitUp = new T.Quaternion().setFromAxisAngle(new V(1, 0, 0), -Math.PI / 2)
 
-  let quality = innerWidth < 900 ? 1 : 2,
-    ratio = 0
+  let quality = innerWidth < 900 ? 1 : 2
   function resize() {
     camera.aspect = innerWidth / innerHeight
     camera.updateProjectionMatrix()
-    const max = [820000, 1440000, 2800000][quality]
-    ratio = Math.min(devicePixelRatio, Math.sqrt(max / (innerWidth * innerHeight)), [1, 1.45, 1.9][quality])
+    // Supersample fine needles and distant lights on standard-DPI screens.
+    // Lower tiers keep a bounded pixel cost on slower hardware.
+    const max = [920000, 2073600, 3840000][quality]
+    const target = quality === 2
+      ? clamp(devicePixelRatio, 1.35, 2)
+      : Math.min(devicePixelRatio, quality === 1 ? 1.5 : 1)
+    const ratio = Math.min(target, Math.sqrt(max / (innerWidth * innerHeight)))
     renderer.setPixelRatio(ratio)
     renderer.setSize(innerWidth, innerHeight, false)
     canvas.dataset.quality = quality
@@ -119,13 +131,16 @@ export async function createWorld(canvas, course, onCrack) {
     }
     warm.intensity = 1.2 - 0.88 * shade
     ambient.intensity = 1 - 0.45 * shade
-    moon.intensity = (3.8 + 0.16 * Math.sin(t * 0.35)) * (1 - shade)
+    moon.update(camera, t, quality, shade)
     nearest.length = 0
     for (const b of bulbs) {
       const d = b.distanceToSquared(p)
       if (d < 80) nearest.push({ b, d })
     }
     nearest.sort((a, b) => a.d - b.d)
+    // Fade the last lamp before it leaves the light pool. Attach the
+    // twinkle to the bulb so a change in distance order can't flash a rail.
+    const cutoff = nearest[lightPool.length]?.d ?? 80
     for (const [i, light] of lightPool.entries()) {
       const near = nearest[i]
       if (!near) {
@@ -133,7 +148,8 @@ export async function createWorld(canvas, course, onCrack) {
         continue
       }
       light.position.copy(near.b)
-      light.intensity = 3.4 * (1 - smoothstep(near.d, 5, 52)) * (0.95 + 0.05 * Math.sin(t * 3 + i))
+      const fade = (1 - smoothstep(near.d, 5, 52)) * smoothstep(cutoff - near.d, 0, 2)
+      light.intensity = 3.4 * fade * (0.95 + 0.05 * Math.sin(t * 3 + near.b.x + near.b.z))
     }
     key.position
       .copy(p)
@@ -142,6 +158,7 @@ export async function createWorld(canvas, course, onCrack) {
       .addScaledVector(f.forward, -1.3)
   }
   let shattered = false
+  let activeFall = null
   function render(race, time) {
     const { phase, age, height, x, d, speed } = race
     const f = race.frame
@@ -150,12 +167,11 @@ export async function createWorld(canvas, course, onCrack) {
     const dropping = phase === 'drop'
     const falling = phase === 'fall' || phase === 'break'
     const ending = phase === 'finish' || phase === 'won'
-    const anchor = at(f, x, RADIUS)
-    const p = anchor.clone().addScaledVector(start || dropping ? Y : f.up, height)
+    const p = start || dropping ? at(f, x, RADIUS).addScaledVector(Y, height) : race.positionOn(f)
     let up = f.up.clone()
     let fov = (portrait() ? 69 : 56) + clamp((speed - 7) * 0.75, 0, 7)
     // Let the ornament lift visibly before the chase camera follows it up.
-    const chaseHeight = race.air ? height * lerp(0.35, 1, height / JUMP_HEIGHT) : height
+    const chaseHeight = phase === 'race' || falling ? height * lerp(0.35, 1, height / JUMP_HEIGHT) : height
     let cam = at(f, x * 0.74, 2.25 + chaseHeight * 0.54, -3.76)
     let look = at(f, x * 0.91, 1.05 + chaseHeight * 0.65, 1.8)
     if (!f.loop && !race.branch) {
@@ -165,8 +181,6 @@ export async function createWorld(canvas, course, onCrack) {
     if (race.branch) {
       const next = shortcut(course, race.branch, d + 2.5)
       look = at(next, x * 0.84, 1 + chaseHeight * 0.65)
-      const remaining = race.branch.end - d
-      if (remaining < 7.5) p.addScaledVector(f.up, 0.54 * Math.sin((Math.PI * remaining) / 7.5))
     }
     if (race.hit > 0) cam.addScaledVector(f.right, race.hit * 0.2 * Math.sin(race.hit * 58))
     ball.visible = phase !== 'break'
@@ -178,7 +192,7 @@ export async function createWorld(canvas, course, onCrack) {
     ball.quaternion.premultiply(basis)
     string.visible = start
     if (start || dropping) {
-      const swing = start ? Math.sin(age * 3) * 0.032 : 0
+      const swing = start ? Math.sin(age * 3) * 0.032 * (1 - smoothstep(age, INTRO - 0.5, INTRO)) : 0
       p.x += swing
       const q = new T.Quaternion().setFromAxisAngle(Y, Math.atan2(-f.forward.x, -f.forward.z) + 0.36)
       ball.quaternion.copy(q).slerp(basis, 1 - height / DROP_HEIGHT)
@@ -186,7 +200,9 @@ export async function createWorld(canvas, course, onCrack) {
       string.scale.y = 5
       if (phase === 'intro') {
         const t = age / INTRO
-        const zoom = smoothstep(t, 0.105, 0.68)
+        // Ease distance exponentially so the last few metres don't rush
+        // past the starting gates and whip the view around the ornament.
+        const zoom = Math.expm1(-3.2 * smoothstep(t, 0.135, 0.68)) / Math.expm1(-3.2)
         const lock = smoothstep(t, 0.705, 0.99)
         const away = new V(85, 57, 164).multiplyScalar(portrait() ? 1.29 : 1)
         away.x -= Math.sin(t * 4) * 9
@@ -198,18 +214,33 @@ export async function createWorld(canvas, course, onCrack) {
         up = Y.clone().lerp(up, lock)
         fov = lerp(lerp(portrait() ? 47 : 42, portrait() ? 61 : 43, zoom), fov, lock)
       }
+      // On narrow phones, keep the hanging ball in shot as we line up
+      // with the first bend, then restore the normal lead during the drop.
+      const narrow = 1 - smoothstep(camera.aspect, 0.44, 0.88)
+      const follow = phase === 'intro' ? smoothstep(age / INTRO, 0.705, 0.88) : 1
+      look.lerp(p, 0.64 * narrow * follow * (height / DROP_HEIGHT))
+    }
+    cutaway.constant = 1000
+    const tumble = falling ? race.tumble : null
+    if (tumble !== activeFall) {
+      activeFall = tumble
+      room.frameImpact(tumble && race.tumbleAt(tumble.flight))
     }
     if (falling) {
       const b = race.tumble,
         t = phase === 'break' ? b.flight : age
       const a = t / b.flight
       p.copy(race.tumbleAt(t))
-      const follow = p.clone().addScaledVector(b.out, 4.7 + Math.sin(a * Math.PI) * 9)
-      follow.y += 2.45 + Math.sin(a * Math.PI) * 3
-      follow.addScaledVector(f.forward, -2.55)
-      const ease = smoothstep(t, 0, 0.37)
-      cam.lerp(follow, ease)
-      look.lerp(p, ease)
+      // Keep the chase offset attached to the moving ball. Swing around
+      // its side while pulling out, then close in on the impact.
+      const ease = smoothstep(t, 0, Math.min(0.4, b.flight * 0.55))
+      const pull = Math.sin(a * Math.PI) ** 2
+      const side = f.right.dot(b.p) < 0 ? -1 : 1
+      cam.sub(b.p)
+      const lift = lerp(cam.y, 2.6 + pull * 3, ease)
+      cam.setY(0).applyAxisAngle(Y, side * smoothstep(a, 0, 0.65) * 1.1)
+      cam.setLength(lerp(cam.length(), 4.8 + pull * 6, ease)).setY(lift).add(p)
+      look.sub(b.p).multiplyScalar(1 - ease).add(p)
       up.lerp(Y, ease)
       fov = lerp(fov, 51, ease)
       ball.rotateX(-t * 14)
@@ -222,6 +253,9 @@ export async function createWorld(canvas, course, onCrack) {
         bauble.updateShards(age)
         cam.lerp(p, Math.min(age, 0.8) * 0.18)
       }
+      const direction = cutaway.normal.subVectors(p, cam).normalize()
+      const reveal = smoothstep(t, 0, Math.min(0.24, b.flight * 0.4))
+      cutaway.constant = -direction.dot(cam) - reveal * (cam.distanceTo(p) + 0.8)
     }
     if (ending) {
       const t = phase === 'finish' ? age / 0.72 : 1
@@ -240,15 +274,19 @@ export async function createWorld(canvas, course, onCrack) {
     ball.position.copy(p)
     const onBypass = race.branch && (d < race.branch.d + 7.5 || d > race.branch.end - 7.5)
     const shadowOnTrack = !race.gap && !falling && !ending && !onBypass
+    const ramp = race.ramp
+    const surface = ramp ? rampHeight(ramp, d, x) : 0
+    const clearance = Math.max(0, height - surface)
     for (const layer of [shadow, contact]) {
       const small = layer === contact
       layer.visible = (shadowOnTrack || phase === 'won' || phase === 'break') && (!small || quality > 0)
       if (!layer.visible) continue
-      layer.position.copy(at(f, x, 0.027))
+      layer.position.copy(at(f, x, surface + 0.027))
       layer.quaternion.copy(basis).multiply(fitUp)
-      const w = (small ? 0.93 : 1.78) + height * 0.36
+      if (surface > 0) layer.rotateX(rampPitch(ramp, d, surface))
+      const w = (small ? 0.93 : 1.78) + clearance * 0.36
       layer.scale.set(w, w * 1.16, 1)
-      layer.material.opacity = (small ? 0.86 : 0.69) / (1 + height * (small ? 8 : 0.9))
+      layer.material.opacity = (small ? 0.86 : 0.69) / (1 + clearance * (small ? 8 : 0.9))
       if (phase === 'won' || phase === 'break') {
         layer.position.copy(p)
         layer.position.y = phase === 'won' ? track.target.y + 0.008 : 0.055
@@ -269,10 +307,11 @@ export async function createWorld(canvas, course, onCrack) {
     room.update(camera, time, quality)
     track.update(camera, race)
     cookies.update(race)
-    renderer.render(scene, camera)
+    atmosphere.render(p)
   }
 
   function dispose() {
+    atmosphere.dispose()
     tree.dispose()
     room.dispose()
     cookies.dispose()
