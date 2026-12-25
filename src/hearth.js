@@ -253,7 +253,7 @@ function greenery(parent, rand, glow, candles) {
   batch(
     parent,
     new T.PlaneGeometry(),
-    new T.MeshBasicMaterial({ map: pine, alphaTest: 0.48, side: T.DoubleSide }),
+    new T.MeshBasicMaterial({ map: pine, alphaTest: 0.28, alphaToCoverage: true, side: T.DoubleSide }),
     sprigs
   )
   const gold = new T.MeshStandardMaterial({ metalness: 0.56, roughness: 0.25 })
