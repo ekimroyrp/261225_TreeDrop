@@ -169,6 +169,7 @@ function updateHUD() {
   $('skip').hidden = !['intro', 'fall', 'break'].includes(phase)
   $('hud').hidden = !['drop', 'race', 'return', 'finish'].includes(phase)
   if (phase === 'won' && age > 2.7 && !$('result').open) {
+    audio.setMusic(false)
     $('result').showModal()
     return
   }
@@ -223,6 +224,7 @@ function frame(now) {
 let animation = 0
 function run() {
   cancelAnimationFrame(animation)
+  audio.setMusic(true)
   lastTime = 0
   paused = false
   animation = requestAnimationFrame(frame)
@@ -233,6 +235,7 @@ function pause() {
   cancelAnimationFrame(animation)
   clear()
   audio.update(null)
+  audio.setMusic(false)
   $('paused').showModal()
 }
 function resume() {
@@ -258,6 +261,7 @@ function menu() {
   playing = paused = started = false
   cancelAnimationFrame(animation)
   audio.update(null)
+  audio.setMusic(false)
   clear()
   $('paused').close()
   $('result').close()
@@ -320,7 +324,7 @@ window.addEventListener('pagehide', (e) => {
 
 const ready = import('./world.js')
   .then(async ({ createWorld }) => {
-    world = await createWorld($('world'), course)
+    world = await createWorld($('world'), course, () => audio.play('crack'))
     race = new Race(course, raceEvent)
     world.render(race, 0)
     return true
