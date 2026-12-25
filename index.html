@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#07170f" />
+    <title>261225_TreeDrop</title>
+    <link rel="icon" href="./assets/ornament.svg" type="image/svg+xml" />
+    <link rel="preload" href="./env/title.png" as="image" />
+    <script type="module" crossorigin src="./assets/index-6BGZx3T6.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DsheyBxI.css">
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="soundIcon" viewBox="0 0 24 24">
+        <path d="M3 9v6h4l5 4V5L7 9H3Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" />
+      </symbol>
+      <symbol id="muteIcon" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3Zm13 .5 5 5m0-5-5 5" /></symbol>
+      <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></symbol>
+      <symbol id="shrink" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4" /></symbol>
+      <symbol id="gamepad" viewBox="0 0 24 24">
+        <path
+          d="M8 6h8c3 0 4 2 5 6l1 4c.5 3-2 4-4 2l-2-2H8l-2 2c-2 2-4.5 1-4-2l1-4c1-4 2-6 5-6ZM6 11h4M8 9v4m7-1h.3m2.4-2h.3"
+        />
+      </symbol>
+      <symbol id="cup" viewBox="0 0 24 24">
+        <path d="M7 4h10v5c0 3-2.2 6-5 6s-5-3-5-6V4ZM7 6H3c0 4 1.4 6 5 6m9-6h4c0 4-1.4 6-5 6m-4 3v4m-4 1h8" />
+      </symbol>
+      <symbol id="playIcon" viewBox="0 0 24 24">
+        <path d="M6 4v16q0 2 2 1l13-8q1.5-1 0-2L8 3Q6 2 6 4Z" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="pauseIcon" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3.5" /></symbol>
+      <symbol id="clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="13.5" r="8" />
+        <path d="M10 2h4m-2 4V3m0 6v5l2 1m3-8 2-2" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+      <symbol id="retry" viewBox="0 0 24 24"><path d="M4 4v6h6M4.2 10A8 8 0 1 1 6 17" /></symbol>
+      <g id="branch">
+        <path
+          d="M3 25Q48 22 77 38M14 25l-5-5m12 5-8-8m15 9L18 15m18 12L26 14m18 14-9-15m16 17-8-14m15 17-7-12m15 15-5-11M15 25l-6 3m16-3-10 5m18-4-11 7m18-6-11 8m19-6-12 9m19-7-10 9m18-6-8 9m14-6-6 6"
+        />
+        <circle cx="66" cy="19" r="3" fill="currentColor" />
+        <circle cx="74" cy="24" r="2" fill="currentColor" />
+      </g>
+      <g id="crystal">
+        <path d="M0 0V-23m0 7-5-4m5 4 5-4M0-9l-5-5m5 5 5-5" />
+        <path d="M0-7l6 3" />
+      </g>
+      <symbol id="crest" viewBox="0 0 218 58">
+        <g stroke-width="1.35">
+          <use href="#branch" />
+          <use href="#branch" transform="translate(218) scale(-1 1)" />
+        </g>
+        <g transform="translate(109 29)" stroke-width="1.6">
+          <use href="#crystal" />
+          <use href="#crystal" transform="rotate(60)" />
+          <use href="#crystal" transform="rotate(120)" />
+          <use href="#crystal" transform="rotate(180)" />
+          <use href="#crystal" transform="rotate(240)" />
+          <use href="#crystal" transform="rotate(300)" />
+        </g>
+      </symbol>
+    </svg>
+    <canvas id="world" aria-label="TreeDrop 3D course"></canvas>
+    <div id="vignette"></div>
+    <main id="menu">
+      <div id="motes" aria-hidden="true"></div>
+      <div class="identity">
+        <svg class="crest" aria-hidden="true"><use href="#crest" /></svg>
+        <h1>Tree<em>Drop</em></h1>
+        <div class="tag">A Christmas time trial</div>
+        <div class="actions">
+          <button class="primary" id="play">
+            <svg><use href="#playIcon" /></svg><span>Play</span>
+          </button>
+          <button id="help">
+            <svg><use href="#gamepad" /></svg>How to play
+          </button>
+        </div>
+      </div>
+      <div class="record">
+        <svg><use href="#cup" /></svg><span id="bestLabel">Personal best</span
+        ><strong class="best">--:--.--</strong>
+      </div>
+    </main>
+    <div id="hud" hidden>
+      <div class="clock">
+        <svg><use href="#clock" /></svg><span id="time">00:00.00</span>
+      </div>
+      <div id="progress" role="progressbar" aria-label="Descent" aria-valuemin="0" aria-valuemax="100">
+        <i></i>
+      </div>
+      <div id="notice" role="status"></div>
+      <div id="cue"></div>
+      <div id="touch">
+        <div id="stick" aria-label="Steer, accelerate and brake"><b>+</b><b>−</b><b>‹</b><b>›</b><i></i></div>
+        <button id="jump">Jump</button>
+      </div>
+    </div>
+    <button id="skip" hidden>Skip <span>››</span></button>
+    <nav id="tools" aria-label="Game options">
+      <button id="audio" aria-label="Mute sound" title="Mute sound">
+        <svg><use href="#soundIcon" /></svg>
+      </button>
+      <button id="fullscreen" aria-label="Full screen" title="Full screen">
+        <svg><use href="#expand" /></svg>
+      </button>
+      <button id="pause" aria-label="Pause" title="Pause (Esc)" hidden>
+        <svg><use href="#pauseIcon" /></svg>
+      </button>
+    </nav>
+    <dialog id="guide">
+      <button class="close" aria-label="Close">
+        <svg><use href="#close" /></svg>
+      </button>
+      <svg class="crest"><use href="#crest" /></svg>
+      <h2>How to play</h2>
+      <p>Reach the gift box under the tree as fast as you can.</p>
+      <div class="keys">
+        <div>
+          <span>Steer</span><span><kbd>A</kbd> <kbd>D</kbd></span>
+        </div>
+        <div><span>Accelerate</span><kbd>W</kbd></div>
+        <div><span>Brake</span><kbd>S</kbd></div>
+        <div><span>Jump</span><kbd>Space</kbd></div>
+        <div><span>Pause</span><kbd>Esc</kbd></div>
+      </div>
+      <p class="touch-help">
+        Drag the stick to steer, push up to accelerate or pull down to brake. Tap Jump with your other thumb.
+      </p>
+      <p>
+        Jump on the arrows to clear gaps. Ride the green ramps on the right for shortcuts. Dodge presents and moving
+        gingerbread men. Keep your speed up or the glass will break under you. Falls return you to the last checkpoint.
+      </p>
+      <button class="primary" id="gotIt">Got it</button>
+    </dialog>
+    <dialog id="paused">
+      <svg class="crest"><use href="#crest" /></svg>
+      <h2>Paused</h2>
+      <button class="primary" id="resume">
+        <svg><use href="#playIcon" /></svg>Resume
+      </button>
+      <button class="minor restart">Restart run</button>
+      <button class="minor exit">Main menu</button>
+    </dialog>
+    <dialog id="result">
+      <svg class="crest"><use href="#crest" /></svg>
+      <div class="tag" id="resultLabel">Run complete</div>
+      <h2 id="finalTime"></h2>
+      <p>Personal best &nbsp; <strong class="best"></strong></p>
+      <p id="summary"></p>
+      <button class="primary restart">
+        <svg><use href="#retry" /></svg>Race again
+      </button>
+      <button class="minor exit">Main menu</button>
+    </dialog>
+    <div id="problem" role="alert" hidden>
+      Couldn’t start 3D rendering. Check that hardware acceleration is enabled and
+      <button id="reload">try again</button>.
+    </div>
+  </body>
+</html>
