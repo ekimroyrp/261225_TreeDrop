@@ -272,8 +272,8 @@ export async function createWorld(canvas, course) {
       up.lerp(Y, t)
     }
     ball.position.copy(p)
-    const onBypass = race.branch && (d < race.branch.d + 7.5 || d > race.branch.end - 7.5)
-    const shadowOnTrack = !race.gap && !falling && !ending && !onBypass
+    const onBypass = race.branch && (d < race.branch.deckStart || d > race.branch.deckEnd)
+    const shadowOnTrack = !race.gap && !falling && !ending && !onBypass && Math.abs(x) <= f.width / 2
     const ramp = race.ramp
     const surface = ramp ? rampHeight(ramp, d, x) : 0
     const clearance = Math.max(0, height - surface)
