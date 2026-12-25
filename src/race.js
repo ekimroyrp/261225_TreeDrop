@@ -1,4 +1,4 @@
-import { RADIUS, at, clamp, shortcut } from './course.js'
+import { RADIUS, at, clamp, obstacleX, shortcut } from './course.js'
 
 export const STEP = 1 / 120
 export const INTRO = 5.9
@@ -37,6 +37,7 @@ export class Race {
       lean: 0,
       branch: null,
       hit: 0,
+      hitObstacle: null,
       air: false,
     })
   }
@@ -174,10 +175,14 @@ export class Race {
       return
     }
     for (const o of course.obstacles) {
-      if (oldD < o.d - 0.63 && this.d >= o.d - 0.63 && Math.abs(this.x - o.x) < 0.97 && this.height < 1.04) {
+      const contact = o.d - (o.gingerbread ? 0.43 : 0.63)
+      if (oldD >= contact || this.d < contact) continue
+      const side = this.x - obstacleX(o, this.elapsed)
+      if (Math.abs(side) < 0.97 && this.height < (o.gingerbread ? 1.45 : 1.04)) {
         this.speed *= 0.42
-        this.vx = this.x > o.x ? 3.8 : -3.8
+        this.vx = side > 0 ? 3.8 : -3.8
         this.hit = 0.45
+        this.hitObstacle = o
         this.emit('hit', this)
       }
     }
