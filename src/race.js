@@ -6,6 +6,7 @@ export const DROP = 0.61
 export const GRAVITY = 14.6
 export const DROP_HEIGHT = 0.5 * GRAVITY * DROP * DROP
 const JUMP_SPEED = 7.5
+const SHORTCUT_SPEED = 16.8
 export const JUMP_HEIGHT = (JUMP_SPEED * JUMP_SPEED) / (2 * GRAVITY)
 export const GLASS_SPEED = 6.7
 const idle = { steer: 0, drive: 0 }
@@ -72,8 +73,10 @@ export class Race {
     return this.positionOn(this.frame)
   }
   positionOn(frame) {
-    const remaining = this.branch ? this.branch.end - this.d : Infinity
-    const lift = remaining < 7.5 ? 0.54 * Math.sin((Math.PI * remaining) / 7.5) : 0
+    const ring = this.branch
+    const lift = ring && this.d > ring.deckEnd
+      ? 0.54 * Math.sin(Math.PI * (ring.end - this.d) / (ring.end - ring.deckEnd))
+      : 0
     return at(frame, this.x, this.height + RADIUS + lift)
   }
   get gap() {
@@ -89,6 +92,12 @@ export class Race {
     this.vy = Math.sqrt(2 * GRAVITY * (JUMP_HEIGHT - this.height))
     this.air = true
     this.emit('jump', this)
+  }
+  carryAcross(distance) {
+    // Extend an early jump just enough to clear the open stretch at
+    // either end of a shortcut. Leave higher arcs alone.
+    const t = distance / SHORTCUT_SPEED
+    this.vy = Math.max(this.vy, 0.5 * GRAVITY * t - this.height / t)
   }
   get canSkip() {
     // A late jump or a second touch must not instantly dismiss the fall.
@@ -182,11 +191,14 @@ export class Race {
     const ramp = this.ramp
     const wasAirborne = this.air
     const slope = clamp(-f.forward.y, -0.42, 0.46)
-    const targetSpeed = 9.45 + slope * 5 + (input.drive > 0 ? 2.75 : 4.8) * input.drive
-    this.speed += (targetSpeed - this.speed) * dt * (input.drive < 0 ? 2.8 : 1.5)
+    // Brakes need contact with the deck. Holding brake during a jump
+    // coasts until touchdown instead of cutting the jump short in midair.
+    const drive = this.air ? Math.max(0, input.drive) : input.drive
+    const targetSpeed = 9.45 + slope * 5 + (drive > 0 ? 2.75 : 4.8) * drive
+    this.speed += (targetSpeed - this.speed) * dt * (drive < 0 ? 2.8 : 1.5)
     if (f.loop) this.speed = Math.max(this.speed, 8.9)
     if (this.launch) this.speed = Math.max(this.speed, 11)
-    if (this.branch) this.speed = Math.max(16.8, this.speed)
+    if (this.branch) this.speed = Math.max(SHORTCUT_SPEED, this.speed)
     this.d += this.speed * dt
     this.roll += (this.speed * dt) / RADIUS
     const guide = this.branch ? 0.48 : clamp((4.1 - f.width) / 2.7, 0, 1)
@@ -195,21 +207,49 @@ export class Race {
     this.x += this.vx * dt
     this.lean += (this.vx * dt) / RADIUS
     this.hit = Math.max(0, this.hit - dt)
+    if (this.branch && this.d >= this.branch.end) this.branch = null
     const gap = this.gap
     const floor = ramp ? rampHeight(ramp, this.d, this.x) : 0
     if (this.air) {
+      if (this.branch && oldD <= this.branch.deckEnd && this.d > this.branch.deckEnd)
+        this.carryAcross(this.branch.end - oldD)
       this.height += this.vy * dt - 0.5 * GRAVITY * dt * dt
       this.vy -= GRAVITY * dt
-      if (this.height <= floor) {
+    } else if (!gap || ramp) {
+      // Keep the lip height during the short grace period for a late press.
+      this.height = floor
+    }
+    // Rails are not walls in the air. Resolve support at touchdown, using
+    // the width here rather than that of the previous section of road.
+    if (!this.air || this.height <= floor) {
+      const deck = this.frame
+      const half = deck.width / 2
+      const abs = Math.abs(this.x)
+      const missedSide = abs > half + (this.air ? RADIUS * 0.5 : 0.02)
+      // A jump can touch the raised lip in the same step that crosses it.
+      // Keep the usual late-press window for riders rolling off that lip.
+      const pastLip = gap && (this.air ? oldD > gap.d : this.d > gap.d + 0.48)
+      const missedGap = pastLip && gap.end - this.d > RADIUS
+      if (missedSide || missedGap) {
+        this.fall(previous, dt)
+        return
+      }
+      if (this.air) {
         this.air = false
         this.launch = false
         this.height = floor
         this.vy = 0
         this.emit('land', this)
       }
-    } else if (!gap || ramp) {
-      // Keep the lip height during the short grace period for a late press.
-      this.height = floor
+      // Catch a grazing landing on the curb without reversing a correction
+      // back toward the center. Sustained steering can still roll off.
+      const curb = half - 0.13
+      if (abs > curb - 0.44) {
+        if (Math.abs(input.steer) < 0.45 || deck.loop || (wasAirborne && abs > curb)) {
+          this.x = clamp(this.x, -curb + 0.44, curb - 0.44)
+          if (this.vx * this.x > 0) this.vx *= -0.2
+        } else this.vx *= 0.86
+      }
     }
     // Apply the launch assist at the same station even if the player
     // jumped early. The center lane clears the ramp and gets no boost.
@@ -220,23 +260,6 @@ export class Race {
     if (this.d >= course.length) {
       this.d = course.length
       this.enter('finish')
-      return
-    }
-    // Low curbs absorb a graze. Holding a direction takes the marble over the lip.
-    const limit = f.width / 2 - 0.13
-    const abs = Math.abs(this.x)
-    if (abs > limit - 0.44 && !this.air) {
-      if (Math.abs(input.steer) < 0.45 || f.loop) {
-        this.x = clamp(this.x, -limit + 0.44, limit - 0.44)
-        this.vx *= -0.2
-      } else this.vx *= 0.86
-    }
-    if (abs > limit + 0.15) {
-      this.fall(previous, dt)
-      return
-    }
-    if (gap && !this.air && this.d > gap.d + 0.48 && gap.end - this.d > 0.36) {
-      this.fall(previous, dt)
       return
     }
     if (!this.air && !this.branch && this.glassGaveWay(wasAirborne ? this.d : oldD)) {
@@ -264,11 +287,11 @@ export class Race {
         this.branch = ring
         this.launch = false
         this.x -= ring.x
+        this.carryAcross(ring.deckStart - this.d)
         this.shortcuts++
         this.emit('shortcut', this)
       }
     }
-    if (this.branch && this.d >= this.branch.end) this.branch = null
     if (this.d >= course.checkpoints[this.checkpoint + 1]) {
       this.checkpoint++
       this.emit('checkpoint', this)
