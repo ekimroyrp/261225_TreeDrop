@@ -1,4 +1,8 @@
 import * as THREE from 'three/webgpu'
+import { winter } from './winter.js'
+import { createDrapery } from './drapery.js'
+import { createFurniture } from './furniture.js'
+import { createHearth, library } from './hearth.js'
 
 const half = 105
 const height = 135
@@ -117,217 +121,25 @@ function sconce(ctx, x) {
   halo(ctx, x, 70, 6, 7, '#fff5b7', 0.62)
 }
 
-function nightWindow(ctx, random) {
-  const w = 45
-  const h = 84
-  halo(ctx, 0, 68, 90, 84, '#73a1cd', 0.25)
-  ctx.save()
-  ctx.beginPath()
-  ctx.rect(-w, 26, 2 * w, h)
-  ctx.clip()
-  rect(
-    ctx,
-    -w,
-    26,
-    2 * w,
-    h,
-    gradient(ctx, 0, 26, 0, 110, ['#44648a', '#7397b7', '#34588b', '#0e244c', '#071536'])
-  )
-  halo(ctx, -17, 93, 31, 29, '#a4d9ff', 0.45)
-  disc(ctx, -17, 93, 4, '#daf5ff')
-  // Several layers of snow-covered trees beyond the glass.
-  for (let layer = 0; layer < 3; layer++) {
-    for (let x = -w; x <= w; x += (1 + random()) * (2 + layer)) {
-      const y = 43 - layer * 7
-      const top = y + 4 + random() * (14 + 8 * layer) + Math.abs(x) * 0.37
-      const trunk = ['#395877', '#173b60', '#0b2545'][layer]
-      rect(ctx, x - 0.3, y - 8, 0.6, top - y + 8, trunk)
-      for (let base = y; base < top; base += 0.4 + random()) {
-        const spread = (top - base) / 5 + 0.15
-        for (const side of [-1, 1]) {
-          const tip = x + side * (0.55 + 0.8 * random()) * spread
-          const drop = spread * (0.2 + 0.25 * random())
-          ctx.beginPath()
-          ctx.moveTo(x, base + 0.3)
-          for (let i = 1; i <= 8; i++) {
-            ctx.lineTo(x + ((tip - x) * i) / 8, base - (drop * i) / 8 + random() * 0.47)
-          }
-          ctx.lineTo(x, base - 1.85)
-          ctx.fillStyle = trunk
-          ctx.fill()
-          ctx.strokeStyle = '#c7e2fc43'
-          ctx.lineWidth = 0.18
-          ctx.stroke()
-        }
-      }
+function openWindow(wall, map) {
+  const edges = [-315, -61, 29, 315]
+  const levels = [0, 26, 110, height]
+  const positions = [], uv = [], indices = []
+  for (const [row, y] of levels.entries()) {
+    for (const [col, x] of edges.entries()) {
+      const n = positions.length / 3
+      positions.push(x, y, 0)
+      uv.push(0.5 + x / 210, y / height)
+      if (row && col && !(row === 2 && col === 2)) indices.push(n - 5, n - 4, n, n - 5, n, n - 1)
     }
   }
-  halo(ctx, 1, 28, 62, 28, '#85accd', 0.44)
-  for (let i = 0; i < 430; i++) {
-    disc(ctx, (random() - 0.5) * 90, 26 + random() * h, 0.04 + random() ** 4 * 0.46, '#daeeff9c')
-  }
-  for (let i = 0; i < 36; i++) {
-    const x = (random() - 0.5) * 90
-    halo(ctx, x, 34 + random() * 11, 1.3, 1.4, '#ffe9ab', 0.85)
-  }
-  for (let i = 0; i < 4; i++) {
-    const y = 26 + i * 21
-    rect(ctx, -w, y, 90, 4, gradient(ctx, 0, y, 0, y + 4, ['#e2f6ff80', '#8ebfff00']))
-    rect(ctx, -w, y, 90, 0.8, '#101622')
-    rect(ctx, -w, y - 0.3, 90, 0.3, '#a1c0cc')
-  }
-  for (let i = 1; i < 8; i++) {
-    const x = i * 11.25 - w
-    const bar = i % 2 ? 0.7 : 1.6
-    rect(ctx, x - bar / 2, 26, bar, h, '#12191e')
-    rect(ctx, x - bar / 2, 26, 0.2, h, '#a5c8d2')
-  }
-  ctx.restore()
-  panel(ctx, -47.3, 24, 94.6, 88, ['#291410', '#965621', '#321914', '#170c0a', '#77604c'])
-  for (const side of [-1, 1]) {
-    ctx.save()
-    ctx.scale(side, 1)
-    // Crooked folds taper at the tiebacks.
-    for (let i = 0; i < 9; i++) {
-      const x = 56 - i * 3.05,
-        waist = 53 - i * 1.56
-      for (let j = 0; j < 18; j++) {
-        const dx = j * 0.27
-        const k = (Math.cos(j * 0.29 - 2) + 1) / 2
-        ctx.strokeStyle = 'hsl(349,70%,' + (8 + 25 * k) + '%)'
-        ctx.lineWidth = 0.44
-        ctx.beginPath()
-        ctx.moveTo(x + dx, 114)
-        ctx.bezierCurveTo(x + dx - 2, 93, waist + dx - 5, 62, waist + dx * 0.55, 45)
-        ctx.quadraticCurveTo(x + dx + 3, 17, x + dx + 6, 6 + 2 * k)
-        ctx.stroke()
-      }
-    }
-    rect(ctx, 40, 44, 15, 2.5, gradient(ctx, 40, 0, 55, 0, ['#855215', '#edc171', '#7a4116']))
-    rect(ctx, 41, 34, 0.38, 11, '#bd9045')
-    disc(ctx, 41, 33.5, 1, '#bf8737')
-    ctx.restore()
-  }
-}
-
-function library(ctx, x, random) {
-  const colors = ['#80332a', '#28554b', '#96421b', '#1c3234', '#814324', '#79552e']
-  rect(ctx, x - 38, 0, 76, 95, '#21140f')
-  for (let row = 0; row < 5; row++) {
-    const y = 25 + row * 13.4
-    for (let j = -36; j < 35;) {
-      const w = 0.9 + random() * 2.6
-      const h = 7 + random() * 5.4
-      const tone = colors[Math.floor(random() * colors.length)]
-      rect(ctx, x + j, y, w, h, gradient(ctx, x + j, 0, x + j + w, 0, ['#140e09', tone, '#281411']))
-      rect(ctx, x + j, y + h - 1.5, w, 0.19, '#b47c41')
-      rect(ctx, x + j, y + 1.5, w, 0.18, '#82502b')
-      if (w > 1.6) {
-        rect(ctx, x + j + w * 0.2, y + h * 0.6, w * 0.6, 0.15, '#daa85a')
-        rect(ctx, x + j + w * 0.27, y + h * 0.6 - 0.46, w * 0.45, 0.12, '#eecb8f')
-        disc(ctx, x + j + w * 0.5, y + h * 0.4, 0.22, '#c49f68')
-      }
-      j += w + random() * 0.35
-    }
-    rect(ctx, x - 37, y - 1, 74, 1.15, '#5c3721')
-    rect(ctx, x - 37, y, 74, 0.3, '#a37240')
-  }
-  for (const col of [-36, -12, 12, 36]) {
-    rect(ctx, x + col - 1, 0, 2, 94, '#392014')
-    rect(ctx, x + col - 1, 0, 0.4, 94, '#8d6339')
-  }
-  for (const col of [-36, -12, 12]) panel(ctx, x + col + 1, 2, 22, 19, ['#0d0808', '#85512b', '#362015'])
-}
-
-function mantel(ctx, random) {
-  ctx.save()
-  ctx.translate(hearth, 0)
-  halo(ctx, 0, 33, 85, 89, '#ef8323', 0.36)
-  rect(ctx, -34, 0, 68, 43, gradient(ctx, 0, 0, 0, 43, ['#54301c', '#94603d', '#542c17', '#342014']))
-  for (const side of [-1, 1])
-    panel(ctx, side * 28 - 5, 3, 10, 30, ['#351b0f', '#b47a4d', '#6c422c', '#351808'])
-  rect(ctx, -22, 0, 44, 32, '#0f0907')
-  for (let row = 0; row < 10; row++) {
-    for (let j = 0; j < 6; j++) {
-      const x = -21 + j * 7 + (row % 2) * 2
-      rect(ctx, x, 3.1 * row, 6.7, 2.9, row % 2 ? '#31150f' : '#21100e')
-    }
-  }
-  halo(ctx, 0, 11, 24, 25, '#ee5507', 1)
-  halo(ctx, 0, 7, 15, 9, '#ffd65e', 1)
-  for (let i = 0; i < 65; i++)
-    disc(ctx, 37 * (random() - 0.5), 3 + random() * 2.5, 0.8, random() > 0.8 ? '#ff7310' : '#40150d')
-  panel(ctx, -23.6, 0, 47.2, 33, ['#28110b', '#f2a244', '#44210e', '#9f6540'])
-  for (const x of [-27, -13, 2, 17]) {
-    ctx.save()
-    ctx.translate(x, 41)
-    ctx.rotate((random() - 0.75) * 0.35)
-    ctx.beginPath()
-    ctx.moveTo(-3.2, 0)
-    ctx.lineTo(-3, -12)
-    ctx.bezierCurveTo(-3, -17, 2, -17, 9, -13)
-    ctx.bezierCurveTo(12, -11, 9, -7, 6, -8)
-    ctx.lineTo(3.2, -9)
-    ctx.lineTo(3.2, 0)
-    ctx.closePath()
-    ctx.fillStyle = gradient(ctx, -3, 0, 5, 0, ['#490919', '#bd2032', '#dc362e', '#86221d'])
-    ctx.strokeStyle = '#170e0b7c'
-    ctx.lineWidth = 1.3
-    ctx.stroke()
-    ctx.fill()
-    rect(ctx, -3.8, -3.5, 7.6, 4, gradient(ctx, -3, 0, 3, 0, ['#cf925b', '#ffe5b9', '#ecbe8c']))
-    for (let i = 0; i < 8; i++) {
-      disc(ctx, 1.35 * Math.cos((tau * i) / 8), -7 + 1.35 * Math.sin((tau * i) / 8), 0.3, '#facc86')
-    }
-    ctx.restore()
-  }
-  // Pine wreath and mantel garland.
-  halo(ctx, 0, 77, 31, 31, '#da8b38', 0.31)
-  for (let i = 0; i < 850; i++) {
-    const a = random() * tau
-    const r = 14 + random() * 7
-    const garland = i >= 550
-    const x = garland ? (random() - 0.5) * 71 : r * Math.cos(a)
-    const y = garland ? 44 + random() * 3.5 : 77 + r * Math.sin(a)
-    disc(ctx, x, y, 0.7 + random() * 1.3, ['#153322', '#0b261e', '#21422a', '#283d23'][i % 4])
-    ctx.strokeStyle = ['#3a622f', '#0b231a', '#396131', '#313819'][i % 4]
-    ctx.lineWidth = 0.21
-    ctx.beginPath()
-    for (let n = 0; n < 5; n++) {
-      const b = (garland ? -0.8 : a + 1.2) + 0.25 * n
-      ctx.moveTo(x, y)
-      ctx.lineTo(x + 3 * Math.cos(b), y + 3 * Math.sin(b))
-    }
-    ctx.stroke()
-    if (i % 5 === 0) {
-      disc(ctx, x, y, 0.84, i % 3 ? '#aa1421' : '#d99b21')
-      disc(ctx, x - 0.22, y + 0.24, 0.26, '#ffc39a')
-    }
-  }
-  for (let i = 0; i < 35; i++) {
-    const a = (i * tau) / 35
-    const r = 15 + 5 * random()
-    lamp(ctx, Math.cos(a) * r, 77 + Math.sin(a) * r, 0.27 + 0.23 * random())
-  }
-  for (const side of [-1, 1]) {
-    ctx.beginPath()
-    ctx.moveTo(0, 60)
-    ctx.bezierCurveTo(10 * side, 69, 12 * side, 56, 6 * side, 57)
-    ctx.lineTo(8 * side, 49)
-    ctx.lineTo(3 * side, 51)
-    ctx.fillStyle = gradient(ctx, 0, 57, side * 9, 62, ['#4c0c0a', '#de3625', '#a81327'])
-    ctx.fill()
-    for (let i = 0; i < 3; i++) {
-      const x = side * (24 + i * 4.5)
-      const h = [6, 10, 8][i]
-      rect(ctx, x - 1, 46, 2, h, '#e7b377')
-      lamp(ctx, x, 47 + h, 0.94)
-    }
-  }
-  disc(ctx, 0, 60, 2.4, '#cb2022')
-  lamp(ctx, -0.6, 60.4, 0.4)
-  lampString(ctx, -35, 46.5, 70, 3, random)
-  ctx.restore()
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geometry.setIndex(indices)
+  map.wrapS = THREE.MirroredRepeatWrapping
+  addMesh(wall, geometry, new THREE.MeshBasicMaterial({ map, fog: false }))
+  createDrapery(wall)
 }
 
 function hardwood(ctx, random, parcels) {
@@ -517,7 +329,6 @@ function buildWall(root, angle, map, material, type) {
   wall.rotation.y = angle
   wall.position.set(-half * Math.sin(angle), 0, -half * Math.cos(angle))
   root.add(wall)
-  backdrop(wall, map, false).position.y = height / 2
   const walnut = 0x4a2a1d,
     gold = 0xb18449
   const blocks = [
@@ -528,102 +339,17 @@ function buildWall(root, angle, map, material, type) {
     [0, 130.6, 3, 630, 0.6, 0.3, gold],
   ]
   if (type === 'window') {
-    blocks.push(
-      [-16, 115, 1, 119, 1.7, 2, walnut],
-      [-16, 114.4, 2, 119, 0.44, 0.3, gold],
-      [-16, 25, 1.65, 79, 1.1, 3.3, 0x7d5641]
-    )
+    openWindow(wall, map)
   } else {
-    blocks.push([-51, 95, 1.8, 79, 3, 3.6, walnut], [-51, 93.7, 3.6, 79, 0.24, 0.12, gold])
-    for (const x of [-87, -63, -39, -15]) blocks.push([x, 47, 1, 1.2, 94, 2, walnut])
-    for (let i = 0; i < 5; i++) blocks.push([-51, 24.5 + 13.4 * i, 1, 73, 1, 2, walnut])
-    if (type === 'mantel') {
-      blocks.push(
-        [hearth, 1.1, 5, 77, 2.2, 10, 0x542916],
-        [hearth, 43.5, 2, 73, 2.3, 4, 0x6b3214],
-        [hearth, 43.9, 4.05, 73, 0.32, 0.24, gold]
-      )
-      for (const dx of [-33, 33]) blocks.push([hearth + dx, 22.4, 1.2, 2.6, 40.4, 2.4, walnut])
-    } else {
-      blocks.push([51, 95, 1.8, 79, 3, 3.6, walnut])
-      for (const x of [87, 63, 39, 15]) blocks.push([x, 47, 1, 1.2, 94, 2, walnut])
-      for (let i = 0; i < 5; i++) blocks.push([51, 24.5 + 13.4 * i, 1, 73, 1, 2, walnut])
-    }
+    backdrop(wall, map, false).position.y = height / 2
+    blockBatch(wall, library(-51, type === 'mantel' ? 351 : 124), material)
+    if (type === 'library') blockBatch(wall, library(51, 993), material)
   }
   blockBatch(wall, blocks, material)
   return wall
 }
 
-function fire(wall) {
-  const logs = texture(448, 96, (ctx) => {
-    for (let i = 0; i < 6; i++) {
-      ctx.save()
-      ctx.translate(8 + ((127 * i) % 270), 39 + 13 * Math.sin(i * 17))
-      ctx.rotate(Math.sin(2 * i) * 0.22)
-      rect(
-        ctx,
-        0,
-        -10,
-        168,
-        29,
-        gradient(ctx, 0, -10, 0, 19, ['#ffb440', '#b04113', '#370f08', '#140808', '#380d08'])
-      )
-      for (let j = 0; j < 12; j++) {
-        const x = Math.sin(i * 29 + j * 13.1) * 65 + 76
-        rect(ctx, x, (j % 7) * 4 - 10, 21, 1, '#1207009a')
-        disc(ctx, x, -7 + (j % 4), 0.9, '#ffec75')
-      }
-      ctx.restore()
-    }
-  })
-  const logMaterial = new THREE.MeshBasicMaterial({ map: logs, transparent: true, depthWrite: false })
-  const pile = addMesh(wall, new THREE.PlaneGeometry(38, 8), logMaterial)
-  pile.position.set(hearth, 4.35, 1.4)
-  pile.renderOrder = 1
-  const map = texture(96, 160, (ctx) => {
-    for (let i = 0; i < 48; i++) {
-      const f = i / 48
-      halo(
-        ctx,
-        48 + 9 * Math.sin(f * 7),
-        145 - 135 * f,
-        33 * (1 - f),
-        22,
-        f > 0.45 ? '#f45410' : '#ffab31',
-        0.31 * (1 - f)
-      )
-    }
-    halo(ctx, 47, 132, 20, 33, '#ffeb94', 0.88)
-  })
-  const material = new THREE.MeshBasicMaterial({
-    map,
-    color: new THREE.Color(1.35, 1, 0.8),
-    fog: false,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  })
-  const flames = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), material, 12)
-  wall.add(flames)
-  flames.position.set(hearth, 3, 0.8)
-  flames.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 10, 0), 28)
-  const tmp = new THREE.Object3D()
-  return (time, quality) => {
-    flames.count = quality ? 12 : 8
-    for (let i = 0; i < flames.count; i++) {
-      const f = i / (flames.count - 1) - 0.5
-      const t = time * (5 + 0.23 * i) + i * 5.1
-      tmp.scale.set(8 + 2 * Math.sin(2.23 * t), 22 + 5 * Math.sin(t) - 14 * Math.abs(f), 1)
-      tmp.position.x = f * 32 + 0.45 * Math.cos(t)
-      tmp.rotation.z = f * 0.35 + 0.19 * Math.sin(1.45 * t)
-      tmp.updateMatrix()
-      flames.setMatrixAt(i, tmp.matrix)
-    }
-    flames.instanceMatrix.needsUpdate = true
-  }
-}
-
-export function createRoom(scene) {
+export function createRoom(scene, mark) {
   let seed = 2512
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   // Allocate the background only once. Small screens need less than half
@@ -645,19 +371,17 @@ export function createRoom(scene) {
           ctx.setTransform(w / 210, 0, 0, -h / height, w / 2, h)
           wainscot(ctx, random)
           if (type === 'window') {
-            ctx.save()
-            ctx.translate(-16, 0)
-            nightWindow(ctx, random)
-            ctx.restore()
+            halo(ctx, -16, 68, 95, 84, '#73a1cd', 0.31)
+            halo(ctx, -16, 24, 65, 10, '#060909', 0.85)
+            for (const x of [-72, 40]) halo(ctx, x, 55, 21, 95, '#030608', 0.84)
             sconce(ctx, 73.5)
           } else {
-            library(ctx, -51, random)
             if (type === 'mantel') {
-              mantel(ctx, random)
+              halo(ctx, hearth, 33, 85, 89, '#ef8323', 0.36)
+              halo(ctx, hearth, 77, 31, 31, '#da8b38', 0.31)
               sconce(ctx, -4)
               sconce(ctx, 94)
             } else {
-              library(ctx, 51, random)
               sconce(ctx, 0)
             }
           }
@@ -666,7 +390,9 @@ export function createRoom(scene) {
     }
     return buildWall(root, (index * Math.PI) / 2, maps.get(type), trim, type)
   })
-  const flicker = fire(walls[0])
+  const flicker = createHearth(walls[0], hearth, mark)
+  const weather = winter([walls[1], walls[3]])
+  createFurniture(root)
   const parcels = presents(root, random)
   const floor = texture(floorPixels, floorPixels, (ctx, w, h) => {
     ctx.setTransform(w / 210, 0, 0, h / 210, w / 2, h / 2)
@@ -692,7 +418,8 @@ export function createRoom(scene) {
       for (const wall of walls) {
         wall.visible = wall.position.dot(camera.position) < half * (half - 4)
       }
-      if (walls[0].visible) flicker(time, quality)
+      if (walls[0].visible) flicker(time)
+      weather(camera, time, quality)
     },
     dispose() {
       root.removeFromParent()
