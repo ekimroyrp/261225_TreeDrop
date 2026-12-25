@@ -301,7 +301,7 @@ export function createTrack(scene, course) {
     start = cut.end
   }
   segment(start, course.length)
-  for (const ring of course.rings) segment(ring.d + 7.5, ring.end - 7.5, ring)
+  for (const ring of course.rings) segment(ring.deckStart, ring.deckEnd, ring)
   for (const pane of glass.panels) {
     if (course.glass.some((span) => span.d === pane.d)) continue
     const f = sample(pane.d)
