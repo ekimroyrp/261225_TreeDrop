@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu'
-import { at, shortcut } from './course.js'
+import { at, rampHeight, rampPitch, RAMP_FLAT, RAMP_HALF_WIDTH, shortcut } from './course.js'
 import { createGlass } from './glass.js'
 
 const tau = Math.PI * 2
@@ -88,7 +88,7 @@ class Strips {
       i += count
     }
   }
-  mesh(material) {
+  mesh(material, vertexColors = true) {
     const geo = new T.BufferGeometry()
     for (const [name, values, n] of [
       ['position', this.pos, 3],
@@ -99,12 +99,23 @@ class Strips {
     geo.setIndex(this.idx)
     geo.computeVertexNormals()
     material.side = T.DoubleSide
-    material.vertexColors = true
+    material.vertexColors = vertexColors
     return new T.Mesh(geo, material)
   }
 }
-function chevrons() {
+function chevrons(launch = false) {
   return paint(256, (c, n) => {
+    if (launch) {
+      c.fillStyle = '#005644'
+      c.fillRect(0, 0, n, n)
+      c.fillStyle = '#ffc96b'
+      for (const x of [8, n - 11]) c.fillRect(x, 0, 3, n)
+      c.translate(26, 13)
+      c.scale(0.8, 0.9)
+      c.strokeStyle = '#ffbe4a'
+      c.lineWidth = 6
+      c.lineJoin = 'round'
+    }
     c.fillStyle = '#fffde2'
     for (let y = 40; y < n; y += 81) {
       c.beginPath()
@@ -114,10 +125,54 @@ function chevrons() {
       c.lineTo(253, y + 33)
       c.lineTo(128, y - 4)
       c.lineTo(3, y + 33)
+      c.closePath()
+      if (launch) c.stroke()
       c.fill()
     }
   })
 }
+
+// One enamel strip for all four kickers. The brass shoulders and end plates
+// share the rail mesh, so the curved ramps cost a single extra draw call.
+function launchRamps(course, brass) {
+  const tops = new Strips()
+  for (const ramp of course.ramps) {
+    const length = ramp.end - ramp.d
+    const frames = Array.from({ length: 25 }, (_, i) => {
+      const d = ramp.d + length * (i / 24)
+      const f = course.sample(d)
+      const h = rampHeight(ramp, d, ramp.x)
+      f.p = at(f, ramp.x, h + 0.012)
+      f.width = 2 * RAMP_FLAT
+      // Express the profile in fractions of the rise. Its outer edge
+      // tucks just under the wood even at the shallow start of the curve.
+      f.up.multiplyScalar(h + 0.024)
+      return { f, d: d - ramp.d }
+    })
+    tops.add(frames, [[-1, 0.06, 0, 0], [0, 0, 0, 0.5], [1, -0.06, 0, 1]], length)
+    const cap = []
+    for (const s of [-1, 1]) {
+      const bevel = [
+        [s, -0.06 * s, 0, 0],
+        [s, -0.043 * s, 0.03, 0.25],
+        [s, -0.014 * s, 0.03, 0.5],
+        [s, 0, 0, 0.75],
+        [s, (RAMP_HALF_WIDTH - RAMP_FLAT) * s, -1, 1],
+      ]
+      if (s < 0) bevel.reverse()
+      brass.add(frames, bevel)
+      cap.push(...bevel.filter(([, , h]) => h >= 0))
+    }
+    const lip = frames.at(-1).f
+    const base = { ...lip, p: at(lip, 0, -1), width: 2 * RAMP_HALF_WIDTH, up: new T.Vector3() }
+    brass.add([{ f: lip, d: 0 }, { f: base, d: 1 }], cap)
+  }
+  const enamel = mat(0xffffff, 0.23, 0.3)
+  enamel.map = enamel.emissiveMap = chevrons(true)
+  enamel.emissive.setHex(0xae9b6a)
+  return tops.mesh(enamel)
+}
+
 function glowMap() {
   return paint(128, (c) => {
     const g = c.createRadialGradient(64, 64, 0, 64, 64, 64)
@@ -138,7 +193,7 @@ const basis = (f) =>
     new T.Matrix4().makeBasis(f.right, f.up, f.forward.clone().negate())
   )
 
-export function createTrack(scene, course, onCrack) {
+export function createTrack(scene, course) {
   const group = new T.Group()
   scene.add(group)
   const gold = mat(0xffc45b, 0.78, 0.21),
@@ -167,7 +222,20 @@ export function createTrack(scene, course, onCrack) {
   const warm = basic(0xffedac),
     white = basic(0xfff9da)
   const lightPositions = []
-  const sample = course.sample
+  // Bend the entire cross section at a gap, including the underside,
+  // curbs and lamps. The chase camera keeps the underlying course pitch.
+  function sample(d) {
+    const f = course.sample(d)
+    const ramp = course.rampAt(d)
+    if (ramp?.fullWidth) {
+      const height = rampHeight(ramp, d)
+      const angle = rampPitch(ramp, d, height)
+      f.p.addScaledVector(f.up, height)
+      f.forward.applyAxisAngle(f.right, angle)
+      f.up.applyAxisAngle(f.right, angle)
+    }
+    return f
+  }
   function instance(geo, material, p, q, x, y = x, z = x) {
     let batch = batches.get(material)
     if (!batch) batches.set(material, (batch = new Map()))
@@ -178,7 +246,7 @@ export function createTrack(scene, course, onCrack) {
     const frames = []
     const n = Math.ceil((end - start) / 0.41)
     for (let k = 0; k <= n; k++) {
-      const d = start + ((end - start) * k) / n
+      const d = k === n ? end : start + ((end - start) * k) / n
       frames.push({ d, f: ring ? shortcut(course, ring, d) : sample(d) })
     }
     const bottom = ring ? -0.12 : -0.26
@@ -225,7 +293,7 @@ export function createTrack(scene, course, onCrack) {
       instance(cube, rim, at(f, 0, -0.112), basis(f), f.width, 0.23, 0.115)
   }
   let start = -4
-  const glass = createGlass(group, course, onCrack)
+  const glass = createGlass(group, course)
   const cuts = [...course.gaps, ...course.glass].sort((a, b) => a.d - b.d)
   for (const cut of cuts) {
     segment(start, cut.d)
@@ -246,6 +314,7 @@ export function createTrack(scene, course, onCrack) {
   bonus.emissive.setHex(0x7a3800)
   const candy = mat(0xffffff, 0.07, 0.26)
   candy.map = stripe
+  group.add(launchRamps(course, edges))
   group.add(lanes.mesh(deck), fast.mesh(bonus), curbs.mesh(candy), underside.mesh(dark), edges.mesh(gold))
 
   const marker = new T.PlaneGeometry(1, 1)
@@ -262,19 +331,21 @@ export function createTrack(scene, course, onCrack) {
     }),
   })
   const decal = chevrons()
-  const arrow = new T.MeshBasicMaterial({ map: decal, alphaTest: 0.35, color: 0xfff9bf, toneMapped: false })
+  const arrow = new T.MeshBasicMaterial({
+    map: decal, alphaTest: 0.2, alphaToCoverage: true, color: 0xfff9bf, toneMapped: false,
+  })
+  const arrows = new Strips()
   const twist = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -Math.PI / 2)
-  function ramp(d, x, width) {
-    const f = sample(d)
-    instance(marker, arrow, at(f, x, 0.047), basis(f).multiply(twist), width, 1.8, 1)
-  }
   for (const g of course.gaps) {
-    ramp(g.d - 2.9, 0, 2.26)
+    const frames = Array.from({ length: 13 }, (_, i) => ({
+      d: i / 12, f: sample(g.d - 3.8 + 1.8 * (i / 12)),
+    }))
+    arrows.add(frames, [[0, -1.13, 0.022, 0], [0, 0, 0.022, 0.5], [0, 1.13, 0.022, 1]], 1)
     const f = sample(g.d)
     instance(cube, white, at(f), basis(f), f.width - 0.34, 0.054, 0.18)
   }
+  group.add(arrows.mesh(arrow, false))
   for (const r of course.rings) {
-    ramp(r.d - 5.3, r.x, 1.45)
     const f = sample(r.d),
       q = basis(f)
     const p = at(f, r.x, 2.25)
@@ -370,18 +441,23 @@ export function createTrack(scene, course, onCrack) {
     side: T.DoubleSide,
     toneMapped: false,
   })
-  const halos = new T.InstancedMesh(marker, haloMaterial, 120)
+  // Several coils can share the view. Don't evict nearby bulbs when a
+  // distant section comes into range earlier in the course.
+  const halos = new T.InstancedMesh(marker, haloMaterial, lightPositions.length)
   halos.frustumCulled = false
+  halos.instanceMatrix.setUsage(T.DynamicDrawUsage)
   group.add(halos)
   const transform = new T.Matrix4(),
-    scale = new T.Vector3(1.33, 1.33, 1)
+    scale = new T.Vector3()
   function update(camera, race) {
     glass.update(race)
     let n = 0
     for (const p of lightPositions) {
-      if (p.distanceToSquared(camera.position) > 850) continue
+      const distance = p.distanceToSquared(camera.position)
+      if (distance >= 900) continue
+      const size = 1.33 * (1 - T.MathUtils.smoothstep(distance, 576, 900))
+      scale.set(size, size, 1)
       halos.setMatrixAt(n++, transform.compose(p, camera.quaternion, scale))
-      if (n === 120) break
     }
     halos.count = n
     halos.instanceMatrix.needsUpdate = true
